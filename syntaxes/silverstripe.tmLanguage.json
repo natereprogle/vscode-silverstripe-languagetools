@@ -1,0 +1,232 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "SilverStripe Template",
+  "scopeName": "text.html.silverstripe",
+  "fileTypes": ["ss"],
+  "injections": {
+    "L:text.html.silverstripe meta.attribute-with-value.html string.quoted": {
+      "patterns": [
+        { "include": "#ss-variable" },
+        { "include": "#ss-inline-block" }
+      ]
+    },
+    "L:text.html.silverstripe meta.tag.structure.any.html, L:text.html.silverstripe meta.tag.inline.any.html": {
+      "patterns": [
+        { "include": "#ss-variable" }
+      ]
+    }
+  },
+  "patterns": [
+    { "include": "#ss-used-by-comment" },
+    { "include": "#ss-comment" },
+    { "include": "#ss-block" },
+    { "include": "#ss-variable" },
+    { "include": "text.html.basic" }
+  ],
+  "repository": {
+    "ss-used-by-comment": {
+      "comment": "Special used-by directive comment on line 1: <%-- used-by: file.php --%>",
+      "name": "meta.directive.used-by.silverstripe comment.block.directive.silverstripe",
+      "match": "^<%--\\s*(used-by\\s*:\\s*[^-]+--%>)",
+      "captures": {
+        "0": { "name": "meta.directive.used-by.silverstripe" },
+        "1": { "name": "entity.other.attribute-name.directive.silverstripe" }
+      }
+    },
+
+    "ss-comment": {
+      "name": "comment.block.silverstripe",
+      "begin": "<%--",
+      "end": "--%>",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.comment.begin.silverstripe" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.comment.end.silverstripe" }
+      }
+    },
+
+    "ss-block": {
+      "name": "meta.tag.block.silverstripe",
+      "begin": "<%",
+      "end": "%>",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.tag.begin.silverstripe" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.tag.end.silverstripe" }
+      },
+      "patterns": [
+        { "include": "#ss-block-contents" }
+      ]
+    },
+
+    "ss-inline-block": {
+      "name": "meta.tag.block.inline.silverstripe",
+      "begin": "<%",
+      "end": "%>",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.tag.begin.silverstripe" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.tag.end.silverstripe" }
+      },
+      "patterns": [
+        { "include": "#ss-block-contents" }
+      ]
+    },
+
+    "ss-block-contents": {
+      "patterns": [
+        { "include": "#ss-keyword-control-end" },
+        { "include": "#ss-keyword-else" },
+        { "include": "#ss-include-directive" },
+        { "include": "#ss-require-directive" },
+        { "include": "#ss-keyword-control" },
+        { "include": "#ss-operator" },
+        { "include": "#ss-string-double" },
+        { "include": "#ss-string-single" },
+        { "include": "#ss-number" },
+        { "include": "#ss-constant" },
+        { "include": "#ss-variable-in-block" }
+      ]
+    },
+
+    "ss-keyword-control": {
+      "match": "\\b(if|with|loop|cached|uncached)\\b",
+      "name": "keyword.control.silverstripe"
+    },
+
+    "ss-keyword-control-end": {
+      "match": "\\b(end_if|end_with|end_loop|end_cached|end_uncached)\\b",
+      "name": "keyword.control.end.silverstripe"
+    },
+
+    "ss-keyword-else": {
+      "match": "\\b(else_if|else)\\b",
+      "name": "keyword.control.conditional.silverstripe"
+    },
+
+    "ss-include-directive": {
+      "comment": "Matches: include TemplateName [Arg=$Value, Arg=value]",
+      "match": "\\b(include)\\s+([A-Za-z_][A-Za-z0-9_/]*(?:\\.[A-Za-z0-9]+)?)((?:\\s+[A-Za-z_]\\w*\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|\\$[A-Za-z_]\\w*|[0-9]+)\\s*,?)*)",
+      "captures": {
+        "1": { "name": "keyword.control.include.silverstripe" },
+        "2": { "name": "entity.name.class.silverstripe" },
+        "3": {
+          "patterns": [
+            {
+              "match": "([A-Za-z_]\\w*)\\s*(=)",
+              "captures": {
+                "1": { "name": "variable.parameter.silverstripe" },
+                "2": { "name": "keyword.operator.assignment.silverstripe" }
+              }
+            },
+            { "include": "#ss-string-double" },
+            { "include": "#ss-string-single" },
+            { "include": "#ss-number" },
+            { "include": "#ss-variable-in-block" }
+          ]
+        }
+      }
+    },
+
+    "ss-require-directive": {
+      "comment": "Matches: require css(...), require javascript(...), require themedCSS(...), etc.",
+      "begin": "\\b(require)\\s+(css|javascript|themedCSS|themedJavascript|customCSS|customScript)\\s*(\\()",
+      "end": "(\\))",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.require.silverstripe" },
+        "2": { "name": "support.function.silverstripe" },
+        "3": { "name": "punctuation.section.arguments.begin.silverstripe" }
+      },
+      "endCaptures": {
+        "1": { "name": "punctuation.section.arguments.end.silverstripe" }
+      },
+      "patterns": [
+        { "include": "#ss-string-double" },
+        { "include": "#ss-string-single" }
+      ]
+    },
+
+    "ss-operator": {
+      "patterns": [
+        {
+          "match": "(==|!=|<=|>=|<|>|&&|\\|\\|)",
+          "name": "keyword.operator.comparison.silverstripe"
+        },
+        {
+          "match": "\\b(and|or|not)\\b",
+          "name": "keyword.operator.logical.silverstripe"
+        }
+      ]
+    },
+
+    "ss-string-double": {
+      "name": "string.quoted.double.silverstripe",
+      "begin": "\"",
+      "end": "\"",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.string.begin.silverstripe" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.string.end.silverstripe" }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.silverstripe",
+          "match": "\\\\."
+        }
+      ]
+    },
+
+    "ss-string-single": {
+      "name": "string.quoted.single.silverstripe",
+      "begin": "'",
+      "end": "'",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.string.begin.silverstripe" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.string.end.silverstripe" }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.silverstripe",
+          "match": "\\\\."
+        }
+      ]
+    },
+
+    "ss-number": {
+      "match": "\\b(?:[0-9]+(?:\\.[0-9]+)?)\\b",
+      "name": "constant.numeric.silverstripe"
+    },
+
+    "ss-constant": {
+      "match": "\\b(true|false|null)\\b",
+      "name": "constant.language.silverstripe"
+    },
+
+    "ss-variable-in-block": {
+      "comment": "Variable reference inside a <% %> block, e.g. $Title or $Date.Format('Y')",
+      "match": "(\\$)([A-Za-z_]\\w*)(?:(\\.)[A-Za-z_]\\w*(?:\\([^)]*\\))?)*",
+      "captures": {
+        "1": { "name": "punctuation.definition.variable.silverstripe" },
+        "2": { "name": "variable.other.silverstripe" },
+        "3": { "name": "punctuation.accessor.silverstripe" }
+      }
+    },
+
+    "ss-variable": {
+      "comment": "SilverStripe variable in HTML text or attribute context, e.g. $Title, $Up.Title, $Date.Format('Y-m-d')",
+      "match": "(\\$)([A-Za-z_]\\w*)(?:(\\.)[A-Za-z_]\\w*(?:\\([^)]*\\))?)*",
+      "name": "variable.other.silverstripe",
+      "captures": {
+        "1": { "name": "punctuation.definition.variable.silverstripe" },
+        "2": { "name": "variable.other.readwrite.silverstripe" },
+        "3": { "name": "punctuation.accessor.silverstripe" }
+      }
+    }
+  }
+}

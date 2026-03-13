@@ -1,0 +1,80 @@
+{
+  "comments": {
+    "blockComment": ["<%--", "--%>"]
+  },
+  "brackets": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"]
+  ],
+  "autoClosingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "[", "close": "]" },
+    { "open": "(", "close": ")" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] },
+    { "open": "'", "close": "'", "notIn": ["string"] }
+  ],
+  "surroundingPairs": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"],
+    ["\"", "\""],
+    ["'", "'"],
+    ["<", ">"]
+  ],
+  "folding": {
+    "markers": {
+      "start": "^\\s*<%\\s*(if|with|loop|cached|uncached)\\b",
+      "end": "^\\s*<%\\s*(end_if|end_with|end_loop|end_cached|end_uncached)\\b"
+    }
+  },
+  "wordPattern": "(-?\\d*\\.\\d\\w*)|([^\\`\\~\\!\\@\\#\\%\\^\\&\\*\\(\\)\\-\\=\\+\\[\\{\\]\\}\\\\\\|\\;\\:\\'\\\"\\,\\.\\<\\>\\/\\?\\s]+)",
+  "indentationRules": {
+    "increaseIndentPattern": "<(?!\\?|(?:area|base|br|col|embed|hr|html|img|input|keygen|link|meta|param|source|track|wbr)\\b|[^>]*\\/>)((?:[-_\\.A-Za-z0-9]+))(?=\\s|>)\\b[^>]*>(?!.*<\\/\\1>)|<%\\s*(?:if|with|loop|cached|uncached)\\b[^%]*%>",
+    "decreaseIndentPattern": "^\\s*(<\\/[a-zA-Z][^>]*>|<%\\s*(?:end_if|end_with|end_loop|end_cached|end_uncached)\\b)",
+    "unIndentedLinePattern": "^\\s*$"
+  },
+  "onEnterRules": [
+    {
+      "beforeText": {
+        "pattern": "<(?!(?:area|base|br|col|embed|hr|img|input|keygen|link|meta|param|source|track|wbr))([_:\\w][_:\\w-.\\d]*)(?:(?:[^'\"/>]|\"[^\"]*\"|'[^']*')*?(?!\\/)>)[^<]*$",
+        "flags": "i"
+      },
+      "afterText": {
+        "pattern": "^\\s*<\\/([_:\\w][_:\\w-.\\d]*)\\s*>",
+        "flags": "i"
+      },
+      "action": {
+        "indent": "indentOutdent"
+      }
+    },
+    {
+      "beforeText": {
+        "pattern": "<(?!(?:area|base|br|col|embed|hr|img|input|keygen|link|meta|param|source|track|wbr))([_:\\w][_:\\w-.\\d]*)(?:(?:[^'\"/>]|\"[^\"]*\"|'[^']*')*?(?!\\/)>)[^<]*$",
+        "flags": "i"
+      },
+      "action": {
+        "indent": "indent"
+      }
+    },
+    {
+      "beforeText": "^\\s*<%\\s*(if|with|loop|cached|uncached)\\b[^%]*%>\\s*$",
+      "afterText": "^\\s*<%\\s*(end_if|end_with|end_loop|end_cached|end_uncached)\\b[^%]*%>\\s*$",
+      "action": {
+        "indent": "indentOutdent"
+      }
+    },
+    {
+      "beforeText": "^\\s*<%\\s*(if|with|loop|cached|uncached)\\b[^%]*%>\\s*$",
+      "action": {
+        "indent": "indent"
+      }
+    },
+    {
+      "beforeText": "^\\s*(<\\/[A-Za-z][\\w:-]*\\s*>|<%\\s*(end_if|end_with|end_loop|end_cached|end_uncached)\\b[^%]*%>)\\s*$",
+      "action": {
+        "indent": "none"
+      }
+    }
+  ]
+}

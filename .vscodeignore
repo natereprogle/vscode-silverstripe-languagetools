@@ -1,0 +1,9 @@
+.vscode
+.vscode-test/
+node_modules/
+dist/test/
+src/
+tsconfig.json
+esbuild.js
+*.vsix
+.DS_Store

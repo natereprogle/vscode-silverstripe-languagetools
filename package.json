@@ -1,0 +1,233 @@
+{
+  "name": "silverstripe-language-tools",
+  "displayName": "SilverStripe Language Tools",
+  "description": "Support for SilverStripe template files without sacrificing native HTML syntax features.",
+  "version": "1.0.0",
+  "license": "MIT",
+  "publisher": "natereprogle",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/natereprogle/vscode-silverstripe-languagetools"
+  },
+  "engines": {
+    "vscode": "^1.110.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters"
+  ],
+  "keywords": [
+    "silverstripe",
+    "ss",
+    "template",
+    "html"
+  ],
+  "icon": "icons/icon.png",
+  "main": "./dist/extension",
+  "contributes": {
+    "languages": [
+      {
+        "id": "silverstripe",
+        "aliases": [
+          "SilverStripe Template",
+          "silverstripe",
+          "ss"
+        ],
+        "extensions": [
+          ".ss"
+        ],
+        "configuration": "./language-configuration.json",
+        "mimetypes": [
+          "text/x-silverstripe"
+        ],
+        "icon": {
+          "dark": "./icons/silverstripe-file.svg",
+          "light": "./icons/silverstripe-file.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "silverstripe",
+        "scopeName": "text.html.silverstripe",
+        "path": "./syntaxes/silverstripe.tmLanguage.json",
+        "embeddedLanguages": {
+          "text.html.basic": "html",
+          "source.css": "css",
+          "source.js": "javascript"
+        }
+      }
+    ],
+    "configuration": {
+      "title": "SilverStripe Language Tools",
+      "properties": {
+        "silverstripe.format.indentSize": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null,
+          "markdownDescription": "Number of spaces per indentation level. When `null` (default), inherits the editor's `#editor.tabSize#` setting."
+        },
+        "silverstripe.format.useTabs": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "markdownDescription": "Use hard tabs for indentation. When `null` (default), inherits the editor's `#editor.insertSpaces#` setting."
+        },
+        "silverstripe.format.controlBlocksOnOwnLine": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Ensure SilverStripe control block tags (`<% if %>`, `<% loop %>`, etc.) are placed on their own lines."
+        },
+        "silverstripe.format.wrapAttributes": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "force",
+            "force-aligned",
+            "force-expand-multiline",
+            "aligned-multiple",
+            "preserve",
+            "preserve-aligned"
+          ],
+          "markdownEnumDescriptions": [
+            "Wraps attributes when they exceed the line length.",
+            "Always wraps after the first attribute.",
+            "Always wraps after the first attribute and aligns all subsequent attributes with the first.",
+            "Wraps all attributes, forcing each to be on its own line. The last '>' character is placed on a new line, as well.",
+            "Wraps attributes when they exceed the line length, aligning each wrapped line with the first attribute.",
+            "Preserves existing attribute wrapping exactly as much as possible.",
+            "Preserves existing wrapping. When indentation is needed for wrapped attributes, use aligned indentation based on the opening tag length."
+          ],
+          "default": "auto",
+          "markdownDescription": "Wrap HTML tag attributes: 'auto' wraps when they exceed the line length, 'force' always wraps after the first attribute."
+        },
+        "silverstripe.format.maxLineLength": {
+          "type": "number",
+          "default": 0,
+          "markdownDescription": "Maximum line length for HTML attribute wrapping. `0` means no limit."
+        },
+        "silverstripe.format.endWithNewline": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ensure the file ends with a single newline."
+        },
+        "silverstripe.format.preserveNewlines": {
+          "type": "boolean",
+          "default": true,
+          "description": "Preserve existing blank lines (up to one consecutive blank line)."
+        },
+        "silverstripe.autoClose.htmlTags": {
+          "type": "string",
+          "enum": [
+            "enabled",
+            "disabled",
+            "inherit"
+          ],
+          "markdownEnumDescriptions": [
+            "Always auto-close HTML tags in SilverStripe templates.",
+            "Never auto-close HTML tags in SilverStripe templates.",
+            "Inherit the VS Code `#html.autoClosingTags#` setting."
+          ],
+          "default": "inherit",
+          "markdownDescription": "Control HTML tag auto-closing in SilverStripe templates. **Inherit** uses the value of the built-in VS Code setting `#html.autoClosingTags#`."
+        },
+        "silverstripe.autoClose.silverstripeTags": {
+          "type": "string",
+          "enum": [
+            "enabled",
+            "disabled",
+            "inherit"
+          ],
+          "markdownEnumDescriptions": [
+            "Always auto-close SilverStripe block tags like `<% if %>` and `<% loop %>`.",
+            "Never auto-close SilverStripe block tags.",
+            "Inherit whatever setting is used for `#silverstripe.autoClose.htmlTags#`."
+          ],
+          "default": "inherit",
+          "markdownDescription": "Control SilverStripe block tag auto-closing. **Inherit** uses the resolved value of `#silverstripe.autoClose.htmlTags#`."
+        },
+        "silverstripe.index.enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "markdownDescription": "Enable PHP project indexing for Go-to-Definition support."
+        },
+        "silverstripe.index.includeVendor": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Also index PHP files inside the `vendor/` directory. Increases accuracy for framework base classes but significantly increases indexing time for large projects."
+        },
+        "silverstripe.index.exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/node_modules/**",
+            "**/cache/**",
+            "**/.git/**"
+          ],
+          "markdownDescription": "Glob patterns for paths to exclude from PHP indexing. Supports any valid VS Code workspace glob. Ignored when `#silverstripe.index.includeFolders#` is non-empty. Example: `[\"**/node_modules/**\", \"app/legacy/**\"]`."
+        },
+        "silverstripe.index.includeFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "If non-empty, **only** these workspace-relative folders are indexed. Overrides `#silverstripe.index.exclude#`, `#silverstripe.index.includeVendor#`, and the default folder set (`app/`, `src/`, `themes/`, `mysite/`). Example: `[\"app\", \"custom/src\"]`."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "silverstripe.forceFormat",
+        "title": "Format as SilverStripe/HTML Template",
+        "category": "SilverStripe"
+      },
+      {
+        "command": "silverstripe.reindexProject",
+        "title": "Re-index SilverStripe Project",
+        "category": "SilverStripe"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "npm run check-types && node esbuild.js",
+    "check-types": "tsc --noEmit",
+    "watch": "npm-run-all -p watch:*",
+    "watch:esbuild": "node esbuild.js --watch",
+    "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
+    "vscode:prepublish": "npm run package",
+    "test": "tsc -p ./ && node ./dist/test/runTests.js",
+    "lint": "eslint src",
+    "package": "npm run check-types && node esbuild.js --production",
+    "package:vsix": "npx @vscode/vsce package"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.3.5",
+    "@eslint/js": "^10.0.1",
+    "@stylistic/eslint-plugin": "^5.10.0",
+    "@types/js-beautify": "^1.14.3",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^25.5.0",
+    "@types/vscode": "^1.110.0",
+    "@typescript-eslint/eslint-plugin": "^8.57.0",
+    "@typescript-eslint/parser": "^8.57.0",
+    "@vscode/test-electron": "^2.5.2",
+    "esbuild": "^0.27.4",
+    "eslint": "^10.0.3",
+    "mocha": "^11.7.5",
+    "npm-run-all": "^4.1.5",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "js-beautify": "^1.15.1"
+  }
+}
