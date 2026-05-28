@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "./out-test",
+    "types": ["node", "mocha"]
+  },
+  "include": [
+    "src/server/**/*.ts",
+    "src/shared/**/*.ts",
+    "test/server/**/*.ts",
+    "test/integration/**/*.ts"
+  ]
+}

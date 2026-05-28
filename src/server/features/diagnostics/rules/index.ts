@@ -1,0 +1,46 @@
+/**
+ * Central registry for SilverStripe diagnostic rules.
+ *
+ * Each rule is a stateless object that satisfies {@link DiagnosticRule}
+ * — it receives a {@link RuleCollectContext} (source, document, ignore
+ * map, workspace snapshot, and the mutable `out` array) and pushes
+ * zero or more LSP `Diagnostic`s into `out`.  Rules MUST NOT throw —
+ * the runner in `runDiagnostics.ts` catches throws defensively, but
+ * a rule that lobs exceptions just produces nothing while logging.
+ *
+ * Adding a new rule (this is the only file that changes for new rules):
+ *
+ *   1. Create `myRule.ts` in this directory.  Define a public diagnostic
+ *      code constant (e.g. `CODE_MY_RULE = 'SS_E002'`) and a pure
+ *      detector that returns issues without LSP types.  Wrap it in a
+ *      `DiagnosticRule` whose `collect()` builds the LSP `Diagnostic`s.
+ *
+ *   2. Import the rule below and append it to {@link DIAGNOSTIC_RULES}.
+ *      Order is meaningful only when a later rule reads upstream
+ *      structural assumptions; otherwise every rule is independent.
+ *
+ *   3. Add `test/server/diagnostics/myRule.test.ts` exercising the
+ *      pure detector.  No additional plumbing required.
+ *
+ * The rules currently ship are:
+ *
+ *   • {@link unclosedBlockRule}    — SS_E001, unclosed/orphan blocks
+ *                                    (incl. the v2 Bug A fix for
+ *                                    `<% end_uncached %>`).
+ *   • {@link missingDollarRule}    — SS_W001, missing `$` prefix.
+ *   • {@link unresolvedIncludeRule}— SS_W002, unresolved `<% include … %>`.
+ *   • {@link htmlCommentRule}      — SS_H001, HTML comment hint.
+ */
+
+import { missingDollarRule } from './missingDollarRule';
+import { unclosedBlockRule } from './unclosedBlockRule';
+import { unresolvedIncludeRule } from './unresolvedIncludeRule';
+import { htmlCommentRule } from './htmlCommentRule';
+import type { DiagnosticRule } from './types';
+
+export const DIAGNOSTIC_RULES: ReadonlyArray<DiagnosticRule> = [
+  unclosedBlockRule,
+  missingDollarRule,
+  unresolvedIncludeRule,
+  htmlCommentRule,
+];

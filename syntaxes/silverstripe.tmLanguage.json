@@ -14,6 +14,20 @@
       "patterns": [
         { "include": "#ss-variable" }
       ]
+    },
+    "L:text.html.silverstripe source.css": {
+      "comment": "SilverStripe template tags inside <style> blocks. Block tags and template comments are highlighted; bare $Variable expressions are left to the CSS grammar (they aren't valid CSS so themes will mark them as errors, which is a useful signal).",
+      "patterns": [
+        { "include": "#ss-comment" },
+        { "include": "#ss-inline-block" }
+      ]
+    },
+    "L:text.html.silverstripe source.js": {
+      "comment": "SilverStripe template tags inside <script> blocks. We intentionally do NOT inject $Variable highlighting here because $Identifier is also a valid JavaScript identifier and the JS grammar already gives it appropriate scoping — overriding it would force a single colour onto otherwise-distinct identifiers.",
+      "patterns": [
+        { "include": "#ss-comment" },
+        { "include": "#ss-inline-block" }
+      ]
     }
   },
   "patterns": [

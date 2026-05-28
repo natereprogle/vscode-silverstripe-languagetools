@@ -2,7 +2,7 @@
   "name": "silverstripe-language-tools",
   "displayName": "SilverStripe Language Tools",
   "description": "Support for SilverStripe template files without sacrificing native HTML syntax features.",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "MIT",
   "publisher": "natereprogle",
   "repository": {
@@ -23,7 +23,10 @@
     "html"
   ],
   "icon": "icons/icon.png",
-  "main": "./dist/extension",
+  "main": "./dist/client/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/*.ss"
+  ],
   "contributes": {
     "languages": [
       {
@@ -182,6 +185,16 @@
           },
           "default": [],
           "markdownDescription": "If non-empty, **only** these workspace-relative folders are indexed. Overrides `#silverstripe.index.exclude#`, `#silverstripe.index.includeVendor#`, and the default folder set (`app/`, `src/`, `themes/`, `mysite/`). Example: `[\"app\", \"custom/src\"]`."
+        },
+        "silverstripe.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace the communication between the SilverStripe extension and the language server."
         }
       }
     },
@@ -200,12 +213,15 @@
   },
   "scripts": {
     "compile": "npm run check-types && node esbuild.js",
-    "check-types": "tsc --noEmit",
+    "check-types": "tsc --noEmit -p tsconfig.client.json && tsc --noEmit -p tsconfig.server.json",
     "watch": "npm-run-all -p watch:*",
     "watch:esbuild": "node esbuild.js --watch",
-    "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
+    "watch:tsc": "tsc --noEmit -p tsconfig.server.json --watch",
     "vscode:prepublish": "npm run package",
-    "test": "tsc -p ./ && node ./dist/test/runTests.js",
+    "test": "npm run test:server && npm run test:integration && npm run test:client",
+    "test:server": "tsc -p tsconfig.test-server.json && mocha --recursive \"out-test/test/server/**/*.test.js\" --timeout 10000",
+    "test:integration": "tsc -p tsconfig.test-server.json && mocha --recursive \"out-test/test/integration/**/*.test.js\" --timeout 30000",
+    "test:client": "tsc -p tsconfig.test-client.json && node ./out-test-client/test/client/runTests.js",
     "lint": "eslint src",
     "package": "npm run check-types && node esbuild.js --production",
     "package:vsix": "npx @vscode/vsce package"
@@ -228,6 +244,14 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "js-beautify": "^1.15.1"
+    "fast-glob": "^3.3.3",
+    "js-beautify": "^1.15.3",
+    "vscode-css-languageservice": "^6.3.10",
+    "vscode-html-languageservice": "^5.6.2",
+    "vscode-languageclient": "^9.0.1",
+    "vscode-languageserver": "^9.0.1",
+    "vscode-languageserver-protocol": "^3.17.5",
+    "vscode-languageserver-textdocument": "^1.0.12",
+    "vscode-uri": "^3.1.0"
   }
 }
