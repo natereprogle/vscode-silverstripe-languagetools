@@ -9,6 +9,7 @@
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
 
+import { isIndexingEnabled, offerToEnable } from './indexPrompt';
 import { logError, logInfo } from './logger';
 import { ReindexRequest } from '../shared/protocol';
 
@@ -63,10 +64,13 @@ export function registerCommands(
   context.subscriptions.push(
     vscode.commands.registerCommand('silverstripe.reindexProject', async () => {
       try {
+        if (!isIndexingEnabled() && !(await offerToEnable())) {
+          return;
+        }
         logInfo('Re-index project requested.');
-        const result = await client.sendRequest(ReindexRequest, { force: true });
+        const result = await client.sendRequest(ReindexRequest);
         void vscode.window.showInformationMessage(
-          `SilverStripe: indexed ${result.classCount} classes in ${result.durationMs} ms.`
+          `SilverStripe: indexed ${result.classCount} classes and ${result.templateCount} templates in ${result.durationMs} ms.`
         );
       } catch (error) {
         logError('Re-index request failed.', error);

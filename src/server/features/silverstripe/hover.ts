@@ -1,99 +1,95 @@
 /**
- * hover.ts
- *
- * Provide SilverStripe keyword + variable hover content when the cursor is
- * inside a `<% … %>` block.
+ * hover.ts — hover for template variables, includes and keywords.
  */
 
 import type { Hover, Position } from 'vscode-languageserver/node';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 
-import {
-  findSilverStripeTagDefinition,
-  isSilverStripeVariableReference,
-  type SilverStripeTagDefinition,
-} from './keywords';
-import { getLanguageModeAtOffset } from '../../util/embeddedRegions';
-
-const SILVERSTRIPE_VARIABLE_RE =
-  /\$[A-Za-z_]\w*(?:\.(?:[A-Za-z_]\w*(?:\([^)]*\))?))*(?:\([^)]*\))?/g;
-
-const IDENTIFIER_RE = /[A-Za-z_][A-Za-z0-9_]*/g;
+import { scanTags } from '../../util/ssTags';
+import type { PhpMember } from '../indexer/phpParser';
+import type { Project } from '../indexer/project';
+import type { VarAnnotation } from '../template/annotations';
+import { GLOBAL_VARIABLES, LOOP_VARIABLES, SCOPE_VARIABLES } from '../template/builtins';
+import { lookupAt } from '../template/lookup';
+import type { Type } from '../template/templateModel';
+import { includeNameAt } from './definition';
+import { findSilverStripeTagDefinition } from './keywords';
 
 export function provideSilverStripeHover(
   document: TextDocument,
-  position: Position
+  position: Position,
+  filePath: string,
+  { model, templates }: Pick<Project, 'model' | 'templates'>
 ): Hover | null {
   const source = document.getText();
   const offset = document.offsetAt(position);
-  const mode = getLanguageModeAtOffset(source, offset);
-  if (mode !== 'silverstripe') {
-    return null;
+
+  const included = includeNameAt(source, offset);
+  if (included) {
+    const files = templates.findIncludes(included).map((t) => `\`${t.filePath}\``);
+    return files.length > 0 ? markdown(files.join('\n\n')) : null;
   }
 
-  const variable = findEnclosingMatch(source, offset, SILVERSTRIPE_VARIABLE_RE);
-  if (variable && isSilverStripeVariableReference(variable.text)) {
+  const lookup = lookupAt(source, offset);
+  if (lookup) {
+    const index = lookup.segments.findIndex((s) => offset >= s.start && offset <= s.end);
+    const segment = lookup.segments[index];
+    if (!segment.name) {
+      return null;
+    }
+    const scopes = model.scopesAt(filePath, source, offset);
+    const resolved = model.resolve(scopes, lookup.segments.slice(0, index + 1));
+    const builtin =
+      index === 0 &&
+      [...LOOP_VARIABLES, ...SCOPE_VARIABLES, ...GLOBAL_VARIABLES].find((v) => v.name === segment.name);
+    const parts = resolved?.member
+      ? describeMember(resolved.member)
+      : resolved?.annotation
+        ? describeAnnotation(resolved.annotation)
+      : builtin
+        ? [builtin.detail]
+        : [];
+    const type = resolved && describeType(resolved.type);
+    if (type) {
+      parts.push(`Type: \`${type}\``);
+    }
+    const path = lookup.segments.slice(0, index + 1).map((s) => s.name).join('.');
     return {
-      contents: {
-        kind: 'markdown',
-        value:
-          '```silverstripe\n' +
-          variable.text +
-          '\n```\n\n' +
-          'SilverStripe template variable reference. Variables resolve against the current scope and may chain property or method access.',
-      },
-      range: {
-        start: document.positionAt(variable.start),
-        end: document.positionAt(variable.end),
-      },
+      ...markdown([`**$${path}**`, ...parts].join('\n\n')),
+      range: { start: document.positionAt(segment.start), end: document.positionAt(segment.end) },
     };
   }
 
-  const ident = findEnclosingMatch(source, offset, IDENTIFIER_RE);
-  if (!ident) {
-    return null;
-  }
-  const definition = findSilverStripeTagDefinition(ident.text);
-  if (!definition) {
-    return null;
-  }
-  return {
-    contents: buildTagHover(definition),
-    range: {
-      start: document.positionAt(ident.start),
-      end: document.positionAt(ident.end),
-    },
-  };
+  const tag = scanTags(source).find((t) => offset > t.start && offset <= t.argsStart);
+  const definition = tag && findSilverStripeTagDefinition(tag.keyword);
+  return definition
+    ? {
+        ...markdown(`**${definition.keyword}**  \n${definition.detail}\n\n${definition.documentation}`),
+        range: {
+          start: document.positionAt(tag.argsStart - tag.keyword.length),
+          end: document.positionAt(tag.argsStart),
+        },
+      }
+    : null;
 }
 
-function findEnclosingMatch(
-  source: string,
-  offset: number,
-  pattern: RegExp
-): { text: string; start: number; end: number } | null {
-  pattern.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = pattern.exec(source)) !== null) {
-    const start = m.index;
-    const end = start + m[0].length;
-    if (offset >= start && offset <= end) {
-      return { text: m[0], start, end };
-    }
-    if (start > offset) {
-      break;
-    }
-  }
-  return null;
+function describeMember(member: PhpMember): string[] {
+  const label = member.kind === 'method' ? `${member.name}()` : member.name;
+  return [
+    `\`${member.owner}::${label}\`${member.detail ? ` - \`${member.detail}\`` : ''}`,
+    ...(member.doc ? [member.doc] : []),
+  ];
 }
 
-function buildTagHover(definition: SilverStripeTagDefinition): {
-  kind: 'markdown';
-  value: string;
-} {
-  return {
-    kind: 'markdown',
-    value:
-      `**${definition.keyword}**  \n${definition.detail}\n\n` +
-      `${definition.documentation}\n`,
-  };
+function describeAnnotation({ type, doc }: VarAnnotation): string[] {
+  return [`Declared with \`@var\`${type ? ` - \`${type}\`` : ''}`, ...(doc ? [doc] : [])];
+}
+
+function describeType({ classes, list }: Type): string {
+  const names = classes.join(' | ');
+  return list ? `list of ${names || 'unknown items'}` : names;
+}
+
+function markdown(value: string): Hover {
+  return { contents: { kind: 'markdown', value } };
 }

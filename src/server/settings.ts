@@ -1,15 +1,33 @@
 /**
  * settings.ts
  *
- * Caches `silverstripe.*` settings retrieved from the client via the
- * standard `workspace/configuration` request.  Per-document resolution
- * happens lazily; the cache is invalidated on
- * `workspace/didChangeConfiguration`.
+ * Works out the settings that apply to a file.  From lowest to highest
+ * precedence: the defaults, the editor's `silverstripe.*` settings, and the
+ * project's `ssconfig.json`.  A value that isn't valid is skipped, leaving the
+ * one below it.
  *
- * The settings shape mirrors what's published in `package.json`.
+ * `ssconfig.json` only sets what a project should agree on: diagnostics and
+ * formatting.  How the editor behaves while typing, and what is indexed, are up
+ * to each person.
+ *
+ * The editor's settings are cached until they change.  The names and defaults
+ * mirror `package.json` and `schemas/ssconfig.schema.json`.
  */
 
 import type { Connection } from 'vscode-languageserver/node';
+import { URI } from 'vscode-uri';
+
+import type { ProjectConfig } from './projectConfig';
+
+const WRAP_ATTRIBUTES = [
+  'auto',
+  'force',
+  'force-aligned',
+  'force-expand-multiline',
+  'aligned-multiple',
+  'preserve',
+  'preserve-aligned',
+] as const;
 
 export interface FormatSettings {
   /** When `null`, fall back to editor indent options (sent on the format request). */
@@ -17,40 +35,45 @@ export interface FormatSettings {
   /** When `null`, fall back to editor insertSpaces. */
   useTabs: boolean | null;
   controlBlocksOnOwnLine: boolean;
-  wrapAttributes:
-    | 'auto'
-    | 'force'
-    | 'force-aligned'
-    | 'force-expand-multiline'
-    | 'aligned-multiple'
-    | 'preserve'
-    | 'preserve-aligned';
+  wrapAttributes: (typeof WRAP_ATTRIBUTES)[number];
   maxLineLength: number;
   endWithNewline: boolean;
   preserveNewlines: boolean;
 }
 
-export type AutoCloseMode = 'enabled' | 'disabled' | 'inherit';
-
-export interface AutoCloseConfig {
-  htmlTags: AutoCloseMode;
-  silverstripeTags: AutoCloseMode;
-}
-
 export interface IndexerSettings {
+  /** Null until the user has answered the client's prompt. */
   enabled: boolean | null;
   includeVendor: boolean;
   exclude: string[];
   includeFolders: string[];
 }
 
+const LEVELS = ['off', 'hint', 'information', 'warning', 'error'] as const;
+export type DiagnosticLevel = (typeof LEVELS)[number];
+
+/** Rule setting name → level.  A rule left out uses its own default. */
+export type DiagnosticLevels = Partial<Record<string, DiagnosticLevel>>;
+
+const AUTO_CLOSE_MODES = ['enabled', 'disabled', 'inherit'] as const;
+type AutoCloseMode = (typeof AUTO_CLOSE_MODES)[number];
+
 export interface SilverStripeSettings {
+  diagnostics: DiagnosticLevels;
   format: FormatSettings;
-  autoClose: AutoCloseConfig;
+  autoClose: { htmlTags: AutoCloseMode; silverstripeTags: AutoCloseMode };
+  autoRename: { htmlTags: boolean };
   index: IndexerSettings;
 }
 
-const DEFAULTS: SilverStripeSettings = {
+interface EditorSettings {
+  own: SilverStripeSettings;
+  /** VS Code's `html.autoClosingTags`, which `inherit` refers to. */
+  htmlAutoClose: boolean;
+}
+
+export const DEFAULTS: SilverStripeSettings = {
+  diagnostics: {},
   format: {
     indentSize: null,
     useTabs: null,
@@ -60,10 +83,8 @@ const DEFAULTS: SilverStripeSettings = {
     endWithNewline: true,
     preserveNewlines: true,
   },
-  autoClose: {
-    htmlTags: 'inherit',
-    silverstripeTags: 'inherit',
-  },
+  autoClose: { htmlTags: 'inherit', silverstripeTags: 'inherit' },
+  autoRename: { htmlTags: true },
   index: {
     enabled: null,
     includeVendor: false,
@@ -72,154 +93,123 @@ const DEFAULTS: SilverStripeSettings = {
   },
 };
 
-interface CacheEntry {
-  promise: Promise<SilverStripeSettings>;
-}
-
 export class SettingsService {
-  private cache = new Map<string, CacheEntry>();
+  private readonly cache = new Map<string, Promise<EditorSettings>>();
   /** Capability bits resolved from initialize params. */
   hasConfigurationCapability = false;
 
-  constructor(private readonly connection: Connection) {}
+  constructor(
+    private readonly connection: Connection,
+    private readonly projectConfig: ProjectConfig
+  ) {}
 
-  /** Drop cached settings — called from didChangeConfiguration. */
+  /** Drop the editor's cached settings — called from didChangeConfiguration. */
   invalidate(): void {
     this.cache.clear();
   }
 
-  /**
-   * Fetch the settings for the given scope URI (`undefined` means the
-   * "global" scope).  Multiple concurrent callers share the same in-flight
-   * request.
-   */
-  async getSettings(scopeUri?: string): Promise<SilverStripeSettings> {
+  /** Settings for one document, or for the whole workspace without a URI. */
+  async getSettings(uri?: string): Promise<SilverStripeSettings> {
+    const { own } = await this.editorSettings(uri);
+    if (!uri) {
+      return own;
+    }
+    const { diagnostics, format } = asObject(this.projectConfig.forFile(URI.parse(uri).fsPath));
+    return applySettings(own, { diagnostics, format });
+  }
+
+  /** Which tags to close, with every `inherit` resolved. */
+  async getAutoClose(uri: string): Promise<{ html: boolean; silverstripe: boolean }> {
+    const {
+      own: { autoClose },
+      htmlAutoClose,
+    } = await this.editorSettings(uri);
+    const html = resolveMode(autoClose.htmlTags, htmlAutoClose);
+    return { html, silverstripe: resolveMode(autoClose.silverstripeTags, html) };
+  }
+
+  /** Concurrent callers share one request. */
+  private async editorSettings(scopeUri?: string): Promise<EditorSettings> {
+    const fallback = { own: DEFAULTS, htmlAutoClose: true };
     if (!this.hasConfigurationCapability) {
-      return DEFAULTS;
+      // This editor has no way to turn indexing on.
+      return { ...fallback, own: { ...DEFAULTS, index: { ...DEFAULTS.index, enabled: true } } };
     }
-    const key = scopeUri ?? '<<global>>';
-    const cached = this.cache.get(key);
-    if (cached) {
-      return cached.promise;
+    const key = scopeUri ?? '';
+    let settings = this.cache.get(key);
+    if (!settings) {
+      settings = this.fetch(scopeUri);
+      this.cache.set(key, settings);
     }
-    const promise = this.fetch(scopeUri);
-    this.cache.set(key, { promise });
     try {
-      return await promise;
+      return await settings;
     } catch {
       this.cache.delete(key);
-      return DEFAULTS;
+      return fallback;
     }
   }
 
-  private async fetch(scopeUri?: string): Promise<SilverStripeSettings> {
-    const sections = ['silverstripe', 'html'];
-    const items = sections.map((section) =>
-      scopeUri ? { scopeUri, section } : { section }
-    );
-    const result = (await this.connection.workspace.getConfiguration(items)) as Array<
-      Record<string, unknown> | undefined
-    >;
-
-    const ss = (result[0] ?? {}) as Record<string, unknown>;
-    const htmlSection = (result[1] ?? {}) as Record<string, unknown>;
-    const merged = mergeWithDefaults(ss);
-    // Surface VS Code's `html.autoClosingTags` via a side-channel so
-    // resolveAutoCloseSettings() can honour `inherit`.
-    (merged as SilverStripeSettings & { _htmlAutoClose?: boolean })._htmlAutoClose =
-      (htmlSection.autoClosingTags as boolean | undefined) ?? true;
-    return merged;
+  private async fetch(scopeUri?: string): Promise<EditorSettings> {
+    const [own, htmlAutoClose] = await this.connection.workspace.getConfiguration([
+      { scopeUri, section: 'silverstripe' },
+      { scopeUri, section: 'html.autoClosingTags' },
+    ]);
+    return { own: applySettings(DEFAULTS, own), htmlAutoClose: htmlAutoClose !== false };
   }
 }
 
-function mergeWithDefaults(raw: Record<string, unknown>): SilverStripeSettings {
-  const format = (raw.format ?? {}) as Record<string, unknown>;
-  const autoClose = (raw.autoClose ?? {}) as Record<string, unknown>;
-  const index = (raw.index ?? {}) as Record<string, unknown>;
+function resolveMode(mode: AutoCloseMode, inherited: boolean): boolean {
+  return mode === 'inherit' ? inherited : mode === 'enabled';
+}
 
+/** `base` with every valid value in `raw` put over it. */
+export function applySettings(base: SilverStripeSettings, raw: unknown): SilverStripeSettings {
+  const { diagnostics, format, autoClose, autoRename, index } = asObject(raw);
+
+  const levels = Object.entries(asObject(diagnostics)).filter(([, level]) => oneOf(LEVELS)(level));
   return {
-    format: {
-      indentSize: pickNullableNumber(format.indentSize, DEFAULTS.format.indentSize),
-      useTabs: pickNullableBoolean(format.useTabs, DEFAULTS.format.useTabs),
-      controlBlocksOnOwnLine: pickBoolean(
-        format.controlBlocksOnOwnLine,
-        DEFAULTS.format.controlBlocksOnOwnLine
-      ),
-      wrapAttributes:
-        (format.wrapAttributes as FormatSettings['wrapAttributes']) ??
-        DEFAULTS.format.wrapAttributes,
-      maxLineLength: pickNumber(format.maxLineLength, DEFAULTS.format.maxLineLength),
-      endWithNewline: pickBoolean(format.endWithNewline, DEFAULTS.format.endWithNewline),
-      preserveNewlines: pickBoolean(format.preserveNewlines, DEFAULTS.format.preserveNewlines),
-    },
-    autoClose: {
-      htmlTags: (autoClose.htmlTags as AutoCloseMode) ?? DEFAULTS.autoClose.htmlTags,
-      silverstripeTags:
-        (autoClose.silverstripeTags as AutoCloseMode) ?? DEFAULTS.autoClose.silverstripeTags,
-    },
-    index: {
-      enabled: pickNullableBoolean(index.enabled, DEFAULTS.index.enabled),
-      includeVendor: pickBoolean(index.includeVendor, DEFAULTS.index.includeVendor),
-      exclude: Array.isArray(index.exclude)
-        ? (index.exclude as string[])
-        : DEFAULTS.index.exclude,
-      includeFolders: Array.isArray(index.includeFolders)
-        ? (index.includeFolders as string[])
-        : DEFAULTS.index.includeFolders,
-    },
+    diagnostics: { ...base.diagnostics, ...(Object.fromEntries(levels) as DiagnosticLevels) },
+    format: applyValid(base.format, format, {
+      indentSize: (v) => v === null || isCount(v),
+      useTabs: (v) => v === null || isBoolean(v),
+      controlBlocksOnOwnLine: isBoolean,
+      wrapAttributes: oneOf(WRAP_ATTRIBUTES),
+      maxLineLength: isCount,
+      endWithNewline: isBoolean,
+      preserveNewlines: isBoolean,
+    }),
+    autoClose: applyValid(base.autoClose, autoClose, {
+      htmlTags: oneOf(AUTO_CLOSE_MODES),
+      silverstripeTags: oneOf(AUTO_CLOSE_MODES),
+    }),
+    autoRename: applyValid(base.autoRename, autoRename, { htmlTags: isBoolean }),
+    index: applyValid(base.index, index, {
+      enabled: (v) => v === null || isBoolean(v),
+      includeVendor: isBoolean,
+      exclude: isStringArray,
+      includeFolders: isStringArray,
+    }),
   };
 }
 
-function pickBoolean(value: unknown, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback;
+type Check = (value: unknown) => boolean;
+
+function applyValid<T extends object>(base: T, raw: unknown, checks: Record<keyof T, Check>): T {
+  const given = asObject(raw);
+  const values = Object.entries<Check>(checks)
+    .filter(([name, isValid]) => isValid(given[name]))
+    .map(([name]) => [name, given[name]]);
+  return { ...base, ...Object.fromEntries(values) };
 }
 
-function pickNumber(value: unknown, fallback: number): number {
-  return typeof value === 'number' ? value : fallback;
+function asObject(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 }
 
-function pickNullableBoolean(value: unknown, fallback: boolean | null): boolean | null {
-  if (value === null) {
-    return null;
-  }
-  if (typeof value === 'boolean') {
-    return value;
-  }
-  return fallback;
-}
-
-function pickNullableNumber(value: unknown, fallback: number | null): number | null {
-  if (value === null) {
-    return null;
-  }
-  if (typeof value === 'number') {
-    return value;
-  }
-  return fallback;
-}
-
-/**
- * Resolve user-facing `enabled/disabled/inherit` strings into concrete
- * booleans.  `htmlTags` inherits VS Code's `html.autoClosingTags`;
- * `silverstripeTags` inherits the resolved `htmlTags` value.
- */
-export function resolveAutoCloseSettings(
-  settings: SilverStripeSettings
-): { html: boolean; silverstripe: boolean } {
-  const htmlAutoClose =
-    (settings as SilverStripeSettings & { _htmlAutoClose?: boolean })._htmlAutoClose ?? true;
-  const html = resolve(settings.autoClose.htmlTags, htmlAutoClose);
-  const silverstripe = resolve(settings.autoClose.silverstripeTags, html);
-  return { html, silverstripe };
-}
-
-function resolve(mode: AutoCloseMode, parent: boolean): boolean {
-  switch (mode) {
-    case 'enabled':
-      return true;
-    case 'disabled':
-      return false;
-    case 'inherit':
-      return parent;
-  }
-}
+const isBoolean: Check = (value) => typeof value === 'boolean';
+const isCount: Check = (value) => typeof value === 'number' && value >= 0;
+const isStringArray: Check = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string');
+const oneOf =
+  (allowed: readonly unknown[]): Check =>
+  (value) =>
+    allowed.includes(value);

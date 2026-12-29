@@ -1,0 +1,1 @@
+{ "packages": [{ "name": "silverstripe/framework", "type": "silverstripe-vendormodule", "install-path": "../silverstripe/framework" }] }

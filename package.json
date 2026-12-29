@@ -2,7 +2,7 @@
   "name": "silverstripe-language-tools",
   "displayName": "SilverStripe Language Tools",
   "description": "Support for SilverStripe template files without sacrificing native HTML syntax features.",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "license": "MIT",
   "publisher": "natereprogle",
   "repository": {
@@ -47,6 +47,13 @@
           "dark": "./icons/silverstripe-file.svg",
           "light": "./icons/silverstripe-file.svg"
         }
+      },
+      {
+        "id": "jsonc",
+        "filenames": [
+          "ssconfig.json",
+          "ssconfig.json5"
+        ]
       }
     ],
     "grammars": [
@@ -70,7 +77,7 @@
             "null"
           ],
           "default": null,
-          "markdownDescription": "Number of spaces per indentation level. When `null` (default), inherits the editor's `#editor.tabSize#` setting."
+          "markdownDescription": "Number of spaces per indentation level. When `null` (default), inherits the editor's `#editor.tabSize#` setting. `ssconfig.json` takes precedence."
         },
         "silverstripe.format.useTabs": {
           "type": [
@@ -78,12 +85,12 @@
             "null"
           ],
           "default": null,
-          "markdownDescription": "Use hard tabs for indentation. When `null` (default), inherits the editor's `#editor.insertSpaces#` setting."
+          "markdownDescription": "Use hard tabs for indentation. When `null` (default), inherits the editor's `#editor.insertSpaces#` setting. `ssconfig.json` takes precedence."
         },
         "silverstripe.format.controlBlocksOnOwnLine": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Ensure SilverStripe control block tags (`<% if %>`, `<% loop %>`, etc.) are placed on their own lines."
+          "markdownDescription": "Ensure SilverStripe control block tags (`<% if %>`, `<% loop %>`, etc.) are placed on their own lines. `ssconfig.json` takes precedence."
         },
         "silverstripe.format.wrapAttributes": {
           "type": "string",
@@ -106,22 +113,22 @@
             "Preserves existing wrapping. When indentation is needed for wrapped attributes, use aligned indentation based on the opening tag length."
           ],
           "default": "auto",
-          "markdownDescription": "Wrap HTML tag attributes: 'auto' wraps when they exceed the line length, 'force' always wraps after the first attribute."
+          "markdownDescription": "Wrap HTML tag attributes: 'auto' wraps when they exceed the line length, 'force' always wraps after the first attribute. `ssconfig.json` takes precedence."
         },
         "silverstripe.format.maxLineLength": {
           "type": "number",
           "default": 0,
-          "markdownDescription": "Maximum line length for HTML attribute wrapping. `0` means no limit."
+          "markdownDescription": "Maximum line length for HTML attribute wrapping. `0` means no limit. `ssconfig.json` takes precedence."
         },
         "silverstripe.format.endWithNewline": {
           "type": "boolean",
           "default": true,
-          "description": "Ensure the file ends with a single newline."
+          "markdownDescription": "Ensure the file ends with a single newline. `ssconfig.json` takes precedence."
         },
         "silverstripe.format.preserveNewlines": {
           "type": "boolean",
           "default": true,
-          "description": "Preserve existing blank lines (up to one consecutive blank line)."
+          "markdownDescription": "Preserve existing blank lines (up to one consecutive blank line). `ssconfig.json` takes precedence."
         },
         "silverstripe.autoClose.htmlTags": {
           "type": "string",
@@ -153,18 +160,83 @@
           "default": "inherit",
           "markdownDescription": "Control SilverStripe block tag auto-closing. **Inherit** uses the resolved value of `#silverstripe.autoClose.htmlTags#`."
         },
+        "silverstripe.autoRename.htmlTags": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Change an HTML closing tag along with its opening tag, and the other way around. Needs VS Code's `#editor.linkedEditing#`, which this extension turns on for SilverStripe templates."
+        },
+        "silverstripe.diagnostics.unclosedBlocks": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "error",
+          "markdownDescription": "Blocks that are never closed, and closing tags with no opening tag (`SS_E001`). `ssconfig.json` takes precedence."
+        },
+        "silverstripe.diagnostics.missingDollar": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "Variables in a block tag without their `$`, such as `<% if Foo %>` (`SS_W001`). `ssconfig.json` takes precedence."
+        },
+        "silverstripe.diagnostics.unresolvedIncludes": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "Included templates that can't be found (`SS_W002`). `ssconfig.json` takes precedence."
+        },
+        "silverstripe.diagnostics.backslashes": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "Single backslashes in scripts, styles and HTML attributes (`SS_W003`). SilverStripe removes them when it renders a template, so `\\d` must be written as `\\\\d`. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.diagnostics.htmlComments": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "hint",
+          "markdownDescription": "HTML comments that could be template comments, which visitors can't see (`SS_H001`). `ssconfig.json` takes precedence."
+        },
         "silverstripe.index.enabled": {
           "type": [
             "boolean",
             "null"
           ],
           "default": null,
-          "markdownDescription": "Enable PHP project indexing for Go-to-Definition support."
+          "markdownDescription": "Index the project's PHP classes for completion, hover and Go to Definition, and keep the index up to date as files change. When `null` (default), you are asked the first time you open a SilverStripe project."
         },
         "silverstripe.index.includeVendor": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Also index PHP files inside the `vendor/` directory. Increases accuracy for framework base classes but significantly increases indexing time for large projects."
+          "markdownDescription": "Index everything in `vendor/` up front. Rarely needed: framework and module classes are already loaded on demand when a template or class refers to them."
         },
         "silverstripe.index.exclude": {
           "type": "array",
@@ -184,7 +256,7 @@
             "type": "string"
           },
           "default": [],
-          "markdownDescription": "If non-empty, **only** these workspace-relative folders are indexed. Overrides `#silverstripe.index.exclude#`, `#silverstripe.index.includeVendor#`, and the default folder set (`app/`, `src/`, `themes/`, `mysite/`). Example: `[\"app\", \"custom/src\"]`."
+          "markdownDescription": "If non-empty, **only** these workspace-relative folders are indexed. Applies to PHP only. By default the whole workspace is indexed. Example: `[\"app\", \"custom/src\"]`."
         },
         "silverstripe.trace.server": {
           "type": "string",
@@ -194,7 +266,7 @@
             "verbose"
           ],
           "default": "off",
-          "description": "Trace the communication between the SilverStripe extension and the language server."
+          "markdownDescription": "Show the messages between the extension and its language server in the output panel."
         }
       }
     },
@@ -209,7 +281,21 @@
         "title": "Re-index SilverStripe Project",
         "category": "SilverStripe"
       }
-    ]
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": [
+          "ssconfig.json",
+          "ssconfig.json5"
+        ],
+        "url": "./schemas/ssconfig.schema.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[silverstripe]": {
+        "editor.linkedEditing": true
+      }
+    }
   },
   "scripts": {
     "compile": "npm run check-types && node esbuild.js",
@@ -222,36 +308,35 @@
     "test:server": "tsc -p tsconfig.test-server.json && mocha --recursive \"out-test/test/server/**/*.test.js\" --timeout 10000",
     "test:integration": "tsc -p tsconfig.test-server.json && mocha --recursive \"out-test/test/integration/**/*.test.js\" --timeout 30000",
     "test:client": "tsc -p tsconfig.test-client.json && node ./out-test-client/test/client/runTests.js",
-    "lint": "eslint src",
+    "lint": "oxlint src test",
     "package": "npm run check-types && node esbuild.js --production",
     "package:vsix": "npx @vscode/vsce package"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "^3.3.5",
-    "@eslint/js": "^10.0.1",
-    "@stylistic/eslint-plugin": "^5.10.0",
+    "@stylistic/eslint-plugin": "^6.1.2",
     "@types/js-beautify": "^1.14.3",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^25.5.0",
+    "@types/node": "^26.6.12",
     "@types/vscode": "^1.110.0",
-    "@typescript-eslint/eslint-plugin": "^8.57.0",
-    "@typescript-eslint/parser": "^8.57.0",
-    "@vscode/test-electron": "^2.5.2",
-    "esbuild": "^0.27.4",
-    "eslint": "^10.0.3",
-    "mocha": "^11.7.5",
-    "npm-run-all": "^4.1.5",
-    "typescript": "^5.9.3"
+    "@vscode/test-electron": "^4.0.0",
+    "esbuild": "^0.28.2",
+    "mocha": "^12.0.3",
+    "npm-run-all2": "^9.1.0",
+    "oxlint": "^1.100.0",
+    "typescript": "^7.1.2",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
   },
   "dependencies": {
     "fast-glob": "^3.3.3",
-    "js-beautify": "^1.15.3",
+    "js-beautify": "^2.0.3",
+    "json5": "^2.2.3",
     "vscode-css-languageservice": "^6.3.10",
     "vscode-html-languageservice": "^5.6.2",
-    "vscode-languageclient": "^9.0.1",
-    "vscode-languageserver": "^9.0.1",
-    "vscode-languageserver-protocol": "^3.17.5",
-    "vscode-languageserver-textdocument": "^1.0.12",
-    "vscode-uri": "^3.1.0"
+    "vscode-languageclient": "^12.0.0",
+    "vscode-languageserver": "^11.0.2",
+    "vscode-languageserver-protocol": "^3.18.7",
+    "vscode-languageserver-textdocument": "^1.0.16",
+    "vscode-uri": "^3.2.0"
   }
 }

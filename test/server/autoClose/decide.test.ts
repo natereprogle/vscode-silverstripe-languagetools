@@ -3,11 +3,7 @@
  */
 
 import * as assert from 'assert';
-import {
-  getAutoCloseInsertion,
-  resolveAutoCloseSetting,
-  isSelectionAtInsertion,
-} from '../../../src/server/features/autoClose/decideAutoClose';
+import { getAutoCloseInsertion } from '../../../src/server/features/autoClose/decideAutoClose';
 
 describe('autoClose.decideAutoClose', () => {
   it('inserts SS closer when typing `>` after `<% if $A %>`', () => {
@@ -53,16 +49,39 @@ describe('autoClose.decideAutoClose', () => {
     assert.strictEqual(result, undefined);
   });
 
-  it('resolveAutoCloseSetting handles enabled/disabled/inherit', () => {
-    assert.strictEqual(resolveAutoCloseSetting('enabled', false), true);
-    assert.strictEqual(resolveAutoCloseSetting('disabled', true), false);
-    assert.strictEqual(resolveAutoCloseSetting('inherit', true), true);
-    assert.strictEqual(resolveAutoCloseSetting(undefined, false), false);
+  it('skips a block that is already closed further down', () => {
+    const source = '<% if $A %>\n  <p>text</p>\n<% end_if %>';
+    assert.strictEqual(getAutoCloseInsertion(source, 11), undefined);
   });
 
-  it('isSelectionAtInsertion checks bounds inclusively', () => {
-    assert.strictEqual(isSelectionAtInsertion(10, 5, 11), true);
-    assert.strictEqual(isSelectionAtInsertion(4, 5, 11), false);
-    assert.strictEqual(isSelectionAtInsertion(12, 5, 11), false);
+  it('closes a new block nested inside a complete one', () => {
+    const source = '<% if $A %>\n  <% if $B %>\n<% end_if %>';
+    const result = getAutoCloseInsertion(source, source.indexOf('$B %>') + 5);
+    assert.strictEqual(result?.snippet, '$0<% end_if %>');
+  });
+
+  /** What is inserted at `|`. */
+  const closer = (text: string): string | undefined =>
+    getAutoCloseInsertion(text.replace('|', ''), text.indexOf('|'))?.snippet.slice(2);
+
+  it('closes an element inside one of the same kind', () => {
+    assert.strictEqual(closer('<div>\n  <div>|\n</div>'), '</div>');
+    assert.strictEqual(closer('<div><div>|</div>'), '</div>');
+    assert.strictEqual(closer('<div>\n  <div>|\n  </div>\n</div>'), undefined);
+  });
+
+  it('closes an element whose attributes contain directives', () => {
+    assert.strictEqual(closer('<a <% if $B > 1 %>class="b"<% end_if %> href="$Link">|'), '</a>');
+    assert.strictEqual(closer('<a title="a > b">|'), '</a>');
+  });
+
+  it('keeps the case of the name', () => {
+    assert.strictEqual(closer('<clipPath>|'), '</clipPath>');
+  });
+
+  it('adds nothing where there is no start tag', () => {
+    for (const text of ['<path/>|', '<BR>|', '</b>|', '<!-- <b>| -->', '<%-- <b>| --%>', 'a -->|', '<script>if (a <b>| c)</script>']) {
+      assert.strictEqual(closer(text), undefined, text);
+    }
   });
 });

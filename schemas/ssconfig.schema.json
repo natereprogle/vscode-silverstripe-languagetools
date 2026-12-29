@@ -1,0 +1,159 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "allowComments": true,
+  "allowTrailingCommas": true,
+  "title": "SilverStripe Language Tools project configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "object",
+      "description": "How templates are formatted.",
+      "additionalProperties": false,
+      "properties": {
+        "indentSize": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null,
+          "markdownDescription": "Number of spaces per indentation level. When `null` (default), inherits the editor's `editor.tabSize` setting.",
+          "description": "Number of spaces per indentation level. When `null` (default), inherits the editor's `editor.tabSize` setting."
+        },
+        "useTabs": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "markdownDescription": "Use hard tabs for indentation. When `null` (default), inherits the editor's `editor.insertSpaces` setting.",
+          "description": "Use hard tabs for indentation. When `null` (default), inherits the editor's `editor.insertSpaces` setting."
+        },
+        "controlBlocksOnOwnLine": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Ensure SilverStripe control block tags (`<% if %>`, `<% loop %>`, etc.) are placed on their own lines.",
+          "description": "Ensure SilverStripe control block tags (`<% if %>`, `<% loop %>`, etc.) are placed on their own lines."
+        },
+        "wrapAttributes": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "force",
+            "force-aligned",
+            "force-expand-multiline",
+            "aligned-multiple",
+            "preserve",
+            "preserve-aligned"
+          ],
+          "markdownEnumDescriptions": [
+            "Wraps attributes when they exceed the line length.",
+            "Always wraps after the first attribute.",
+            "Always wraps after the first attribute and aligns all subsequent attributes with the first.",
+            "Wraps all attributes, forcing each to be on its own line. The last '>' character is placed on a new line, as well.",
+            "Wraps attributes when they exceed the line length, aligning each wrapped line with the first attribute.",
+            "Preserves existing attribute wrapping exactly as much as possible.",
+            "Preserves existing wrapping. When indentation is needed for wrapped attributes, use aligned indentation based on the opening tag length."
+          ],
+          "default": "auto",
+          "markdownDescription": "Wrap HTML tag attributes: 'auto' wraps when they exceed the line length, 'force' always wraps after the first attribute.",
+          "description": "Wrap HTML tag attributes: 'auto' wraps when they exceed the line length, 'force' always wraps after the first attribute."
+        },
+        "maxLineLength": {
+          "type": "number",
+          "default": 0,
+          "markdownDescription": "Maximum line length for HTML attribute wrapping. `0` means no limit.",
+          "description": "Maximum line length for HTML attribute wrapping. `0` means no limit."
+        },
+        "endWithNewline": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Ensure the file ends with a single newline.",
+          "description": "Ensure the file ends with a single newline."
+        },
+        "preserveNewlines": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Preserve existing blank lines (up to one consecutive blank line).",
+          "description": "Preserve existing blank lines (up to one consecutive blank line)."
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "description": "How to report each problem.",
+      "additionalProperties": false,
+      "properties": {
+        "unclosedBlocks": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "error",
+          "markdownDescription": "Blocks that are never closed, and closing tags with no opening tag (`SS_E001`).",
+          "description": "Blocks that are never closed, and closing tags with no opening tag (`SS_E001`)."
+        },
+        "missingDollar": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "Variables in a block tag without their `$`, such as `<% if Foo %>` (`SS_W001`).",
+          "description": "Variables in a block tag without their `$`, such as `<% if Foo %>` (`SS_W001`)."
+        },
+        "unresolvedIncludes": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "Included templates that can't be found (`SS_W002`).",
+          "description": "Included templates that can't be found (`SS_W002`)."
+        },
+        "backslashes": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "Single backslashes in scripts, styles and HTML attributes (`SS_W003`). SilverStripe removes them when it renders a template, so `\\d` must be written as `\\\\d`.",
+          "description": "Single backslashes in scripts, styles and HTML attributes (`SS_W003`). SilverStripe removes them when it renders a template, so `\\d` must be written as `\\\\d`."
+        },
+        "htmlComments": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "hint",
+          "markdownDescription": "HTML comments that could be template comments, which visitors can't see (`SS_H001`).",
+          "description": "HTML comments that could be template comments, which visitors can't see (`SS_H001`)."
+        }
+      }
+    }
+  },
+  "description": "Diagnostic levels and formatting for everyone on the project. They take precedence over the editor's `silverstripe.*` settings; anything left out comes from those."
+}

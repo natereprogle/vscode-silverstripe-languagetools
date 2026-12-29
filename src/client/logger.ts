@@ -22,10 +22,6 @@ export function logInfo(message: string, context?: Record<string, unknown>): voi
   getOutputChannel().info(`${message}${stringifyContext(context)}`);
 }
 
-export function logWarn(message: string, context?: Record<string, unknown>): void {
-  getOutputChannel().warn(`${message}${stringifyContext(context)}`);
-}
-
 export function logError(
   message: string,
   error?: unknown,

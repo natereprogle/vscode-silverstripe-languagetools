@@ -6,6 +6,227 @@ this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] - 2026-12-29
+
+### Highlights
+
+#### Added
+
+- **Templates know their classes.**  Completion, hover, Go to Definition and
+  parameter hints work out which PHP class renders a template and follow `loop`,
+  `with`, `$Up`, `$Top` and method chains.  `@used-by` and `@var` comments fill in
+  what can't be detected.
+- **HTML tags are renamed in pairs.**  Changing `<h1>` to `<h2>` changes its closing
+  tag too.
+- **Backslash warnings (`SS_W003`).**  SilverStripe silently removes single
+  backslashes, which breaks regular expressions and escaped quotes in scripts.
+- **Configurable diagnostics**, and an `ssconfig.json` to share diagnostic levels and
+  formatting with everyone on a project.
+- **CSS formatting** in `<style>`, around the directives in it.
+
+#### Changed
+
+- **Indexing looks after itself.**  Answer the prompt once, and the index follows every
+  change.  In 2.0.0 the prompt was missing, so indexing never started.
+- **Tags in HTML comments, `<script>` and `<style>` are now checked**, because
+  SilverStripe runs them.  Existing templates may show new, genuine errors.
+- **Highlighting is rewritten** for conditions, include arguments and method calls.
+
+#### Fixed
+
+- **False "no matching open tag found" errors** in templates that were correct.
+- **Closing tags are added again** when you type `>`, for HTML and SilverStripe.
+- **Formatting no longer breaks working code.**  It could split `{$Variable}` in
+  scripts, and rewrote text in `<pre>`, `<textarea>` and class attributes.
+- **JavaScript completion in `<script>` works again**, using VS Code's own support.
+- **Closing tags stay visible when code is collapsed**, and block tags no longer fill
+  the minimap with large labels.
+
+### All changes
+
+#### Added
+
+##### Completion, hover and navigation
+
+- Templates are linked to classes through their path, page types and their
+  controllers, `renderWith()` calls, and the templates that include them.
+- Completion after `$` and `.`, with each member's type.  2.0.0 offered nothing after
+  `$` in HTML, and block keywords after `$` inside a tag.
+- Scope is followed through `loop`, `with`, `$Up`, `$Top` and chains such as
+  `$Posts.First.Writer.Name`.  Loop variables such as `$Pos` are only offered inside
+  loops.
+- Members from `$db`, `$casting`, relations, getters, traits, extensions applied in
+  PHP or YAML, and `@property` / `@method` annotations.
+- `@var` comments declare a template's variables, with optional types and
+  descriptions.
+- `@used-by` comments name the PHP that renders a template, anywhere in the file.
+  `used-by:` on line 1 still works.
+- Completion for include names, and for the arguments an include uses.
+- Completion puts the closing tag of the current block first.
+- Parameter hints inside `$Method(...)`, including nested calls and attributes.
+- Hover shows a variable's type and where it comes from, and works outside
+  `<% %>`.
+- Framework and module classes load when they are first needed, without
+  `silverstripe.index.includeVendor`.
+
+##### Diagnostics and quick fixes
+
+- `SS_W003` reports backslashes that SilverStripe removes from scripts, styles and
+  HTML attributes, and a backslash at the end of any line, which makes SilverStripe
+  drop the rest of the template or fail to render it.
+- Quick fixes that escape one string's backslashes, or all of them in the file.
+- A quick fix that adds every missing `$` in the file (`SS_W001`).
+- `silverstripe.diagnostics.*` sets each diagnostic to `off`, `hint`, `information`,
+  `warning` or `error`.
+
+##### Editing
+
+- HTML opening and closing tags are renamed together, from either end
+  (`silverstripe.autoRename.htmlTags`).
+- Folding for blocks, HTML elements, multi-line tags and comments, and brackets in
+  scripts and styles.
+- The formatter lays out CSS in `<style>`.  2.0.0 left it as it was.
+
+##### Sharing settings
+
+- `ssconfig.json` (or `ssconfig.json5`) sets `diagnostics` and `format` for a
+  project.  It takes precedence over VS Code's settings, may contain comments, and
+  applies as soon as it is saved.  The nearest one above a template is used.
+- Completion and checking for `ssconfig.json` in the editor.
+
+##### Development
+
+- Continuous integration for pull requests and `main`: lint, build, all tests, and
+  packaging.
+- A publish workflow that runs the same checks, then publishes that exact package
+  through trusted publishing when a version tag is pushed.
+- Tests that type into, format and collapse templates in a real VS Code, and that run
+  the server against a small SilverStripe site.
+
+#### Changed
+
+- Once enabled, the index follows file changes, including those made outside
+  the editor, branch switches and Composer updates.
+- The indexing prompt asks once per project, and can turn indexing on for all of them.
+  In v1 it asked only once ever, so later projects were not indexed.
+- **SilverStripe: Re-index SilverStripe Project** offers to turn indexing on when it is
+  off, instead of reporting 0 classes.
+- PHP is indexed anywhere in the workspace.  2.0.0 only looked in `app/`, `src/`,
+  `themes/` and `mysite/`.
+- `silverstripe.index.includeFolders` only affects PHP.  Templates are always indexed.
+- **SilverStripe: Re-index SilverStripe Project** also reports the number of
+  templates.
+- Tags inside HTML comments, `<script>` and `<style>` are checked for missing closing
+  tags.  Only `<%-- --%>` disables a tag, as in SilverStripe.
+- `SS_W001` checks every part of a condition, so it may find more in existing
+  templates.
+- Rewritten highlighting covers comparisons and chains, every kind of include
+  argument, nested method arguments, `{$Variable}` braces, translations, custom
+  blocks and annotations, also inside HTML attributes.
+- Each branch of an `if` collapses on its own.
+- Runtime and development dependencies are updated to their latest versions, including
+  TypeScript 7, js-beautify 2 and the VS Code language client 12.
+- ESLint is replaced by oxlint, as typescript-eslint does not support TypeScript 7.
+
+#### Fixed
+
+##### Diagnostics
+
+- `SS_E001` reported correct blocks whose tags were indented differently, because it
+  paired tags by indentation as well as nesting.
+- `SS_E001` reported a closing tag as unmatched when its opening tag was inside an
+  HTML comment.
+- `SS_E001` reported cache blocks closed by another cache block's tag, such as
+  `<% cached %>` with `<% end_cacheblock %>`, which SilverStripe allows.
+- `SS_E001` missed unclosed `cacheblock`, `control` and custom blocks.
+- `SS_E001` underlined the wrong tag when a line had several of the same kind.
+- `SS_W001` asked for a `$` on `true` and `false`, and on `if` and `unless` in
+  `<% cached if $A %>`.
+- `SS_W001` missed every variable after the first in a condition, such as `Bar` in
+  `<% if $Foo && Bar %>`.
+- `SS_W002` reported includes that exist in installed modules, or in deeply nested
+  `templates` folders.
+- `SS_W002` stayed after the missing template was created, until the file was edited.
+
+##### Quick fixes
+
+- "Suppress: wrap selection" put its closing comment on the end of the last line when
+  the file had no final newline.
+- "Suppress: wrap selection" added extra blank lines when the selection started on a
+  blank line.
+- "Replace HTML comments: all instances" also replaced comments you had suppressed.
+- Replacing an HTML comment that contained a template comment ended the new comment
+  too early, which showed the rest of it on the page.
+
+##### Completion, hover and Go to Definition
+
+- JavaScript completion had been reduced to a list of keywords.  Your own variables,
+  browser APIs, hover and parameter hints are back.
+- CSS completion offered selectors instead of properties after a variable, as in
+  `width: {$Width}px;`, and inside a rule such as `.item-$ID { }`.
+- An emoji earlier in the file shifted positions inside `<style>` and `<script>`,
+  because it was counted as one character instead of two.  Completion then suggested
+  the wrong things.
+- Completing a tag that already had its `%>` added a second one.
+- Hovering a word inside a string, such as `"loop"`, described it as a tag.
+- Go to Definition did not find `$db` fields, relations declared without the `array`
+  type, trait or extension members, `readonly` classes, or any class after the first
+  in a file.
+- Go to Definition did not work on calls with nested parentheses.
+- Go to Definition did not find includes from installed modules.
+- `used-by` ignored paths that contained a hyphen.
+
+##### Formatter
+
+- `{$Variable}` in scripts was split over several lines, which stopped SilverStripe
+  from recognising it.
+- Text in `<pre>` and `<textarea>` was re-indented, and lost its trailing spaces.
+- Tags inside an attribute were moved onto their own lines, which added line breaks to
+  the attribute, as in `class="a <% if $B %>c<% end_if %>"`.
+- Tags inside template comments were split onto their own lines.
+- Multi-line comments and include arguments lost their indentation.
+- Directives in scripts ignored the indentation of the code around them.
+- `cacheblock` and custom blocks were not indented.
+- Tags containing a `%`, such as `<% if $A == "50%" %>`, were not moved onto their own
+  lines like other tags.
+
+##### Typing and folding
+
+- Typing `>` did not add a closing tag, because the server was asked before it had
+  received the `>`.
+- A new element directly before its parent's closing tag was treated as already
+  closed, as with a `<div>` inside a `<div>`.
+- Elements with directives in their attributes were not closed.
+- Closing tags were added in lower case, which breaks SVG elements such as
+  `<clipPath>`.
+- A block that was already closed further down could get a second closing tag.
+- `cacheblock` and custom blocks were not closed.
+- Pressing Enter did not indent after a tag containing a `%`, or between
+  `<% cacheblock %>` and its closing tag.
+- `<% else %>` and `<% else_if %>` did not line up with their `<% if %>` as you typed.
+- Collapsing a block hid its closing tag.
+- Block tags appeared as large labels in the minimap.
+
+##### Indexing
+
+- The prompt to turn on indexing is back.  It was lost in 2.0.0, so Go to Definition
+  found nothing in PHP until you changed the setting.
+- PHP changes were ignored until the project was re-indexed or VS Code restarted.
+- Folders added to the workspace were not indexed.
+- All projects shared one cache file, so classes from another project could appear
+  while indexing.
+
+##### Extension
+
+- `silverstripe.trace.server` had no effect.
+- Errors from other extensions were written to this extension's log.
+- The published package included tests, source maps and build configuration.
+
+#### Removed
+
+- The on-disk index cache.  Indexing is fast enough not to need it.
+- The unused v1 source files and tests.
+
 ## [2.0.0] - 2026-05-28
 
 ### Highlights
@@ -16,9 +237,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the **Language Server Protocol**.  The VS Code extension is a thin
   client that boots the server and forwards editor-only operations.
 - **Two long-standing bugs fixed.**  Diagnostic `SS_E001` no longer
-  false-flags `<% uncached %>...<% end_uncached %>` (Bug A) and the
+  false-flags `<% uncached %>...<% end_uncached %>` and the
   formatter no longer flattens JavaScript inside `<script>` to a single
-  indent level or mangles CSS inside `<style>` (Bug B).
+  indent level or mangles CSS inside `<style>`.
 - **Self-contained `.vsix`**: every runtime dependency is bundled into
   the two output files; the published package dropped from ~14 MB to
   **~500 KB**.
@@ -81,12 +302,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Integration suite** (`test/integration/`, 9 tests): spawns the
   compiled server as a child process and exercises it through
   `vscode-languageserver-protocol`.  Covers diagnostics, completion,
-  formatting, and the custom auto-close request - including BUG A
-  and BUG B regressions end-to-end on the wire.
+  formatting, and the custom auto-close request end-to-end on
+  the wire.
 - **Client/extension-host suite** (`test/client/`, 6 tests):
   `@vscode/test-electron` boots a real VS Code, activates the
   extension, and verifies command registration and full
-  diagnostic plumbing (incl. BUG A regression on the host side).
+  diagnostic plumbing on the host side.
 - Fixture template at `test/fixtures/templates/script-with-ss-tags.ss`
   exercising every formatter failure mode: outer `<% with %>`, SS
   tags inside `<script>`, SS tags inside `<style>`, multi-line
@@ -136,24 +357,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- **Bug A - `SS_E001` false positive on `<% uncached %>` blocks.**
+- **`SS_E001` false positive on `<% uncached %>` blocks.**
   The closing-tag regex in
   `src/server/features/diagnostics/rules/unclosedBlockRule.ts` was
   `end_(if|loop|with|cached)`; it now includes `end_uncached`.  The
   `CLOSE_KEYWORD` map was also adjusted so `<% uncached %>` is
   matched by `<% end_uncached %>` (not `<% end_cached %>`).
-- **Bug A hardening - false positives from string literals.**
+- **False positives from string literals.**
   Diagnostic rules now mask the contents of `<script>` and `<style>`
   blocks alongside HTML and SS template comments, so block-tag-looking
   text inside JavaScript or CSS string literals never triggers an
   unclosed-block diagnostic.
-- **Bug B - JS lines inside `<script>` flattened to one indent**.  The
+- **JS lines inside `<script>` flattened to one indent**.  The
   original `applySSIndentation` pass called `.trim()` on every line
   and re-indented purely from stack depths, wiping out the per-line
   indentation js-beautify had produced inside `<script>`.  The new
   pass tracks "inside embedded host" state and preserves js-beautify's
   whitespace while still applying the surrounding SS-block offset.
-- **Bug B v2 - SS placeholder leakage inside `<script>` as
+- **SS placeholder leakage inside `<script>` as
   `< !--__SSBLK_N__-- >`.**  The previous tokenizer wrapped SS
   block tags in HTML-comment placeholders.  js-beautify's JavaScript
   sub-formatter re-tokenised those comments as JS (HTML comments

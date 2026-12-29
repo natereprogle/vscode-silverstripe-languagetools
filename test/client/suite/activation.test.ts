@@ -78,7 +78,7 @@ describe('Extension activation', function () {
     );
   });
 
-  it('does NOT publish unclosed diagnostic for `<% uncached %>...<% end_uncached %>` (BUG A regression)', async () => {
+  it('does NOT publish unclosed diagnostic for `<% uncached %>...<% end_uncached %>`', async () => {
     const tmpDir = path.join(__dirname, '..', '..', '..', 'tmp');
     const filePath = path.join(tmpDir, 'uncached-balanced.ss');
     const fs = await import('fs/promises');
@@ -103,5 +103,42 @@ describe('Extension activation', function () {
       [],
       `expected no SilverStripe diagnostics for balanced uncached block; got ${JSON.stringify(diags.map((d) => d.code))}`
     );
+  });
+
+  it('applies a changed diagnostics setting to open templates', async () => {
+    const fs = await import('fs/promises');
+    const tmpDir = path.join(__dirname, '..', '..', '..', 'tmp');
+    const filePath = path.join(tmpDir, 'backslash.ss');
+    await fs.mkdir(tmpDir, { recursive: true });
+    await fs.writeFile(filePath, '<script>/\\d/</script>\n', 'utf-8');
+    const uri = vscode.Uri.file(filePath);
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+
+    const severities = (): vscode.DiagnosticSeverity[] =>
+      vscode.languages
+        .getDiagnostics(uri)
+        .filter((d) => d.code === 'SS_W003')
+        .map((d) => d.severity);
+    const waitFor = async (expected: vscode.DiagnosticSeverity[]): Promise<void> => {
+      for (let i = 0; i < 50 && severities().join() !== expected.join(); i += 1) {
+        await sleep(100);
+      }
+      assert.deepStrictEqual(severities(), expected);
+    };
+    // The test instance has its own user settings.
+    const set = (value?: string): Thenable<void> =>
+      vscode.workspace
+        .getConfiguration('silverstripe')
+        .update('diagnostics.backslashes', value, vscode.ConfigurationTarget.Global);
+
+    await waitFor([vscode.DiagnosticSeverity.Warning]);
+    try {
+      await set('hint');
+      await waitFor([vscode.DiagnosticSeverity.Hint]);
+      await set('off');
+      await waitFor([]);
+    } finally {
+      await set(undefined);
+    }
   });
 });

@@ -1,19 +1,10 @@
 /**
  * jsMode.ts
  *
- * Lightweight JavaScript completion + hover for `<script>` regions.
+ * JavaScript keywords and common globals for `<script>` regions.
  *
- * A full TypeScript-language-service integration (à la VS Code's
- * html-language-features) would bundle the entire `typescript` package
- * (~10 MB) and require a virtual project setup.  For this extension we
- * provide token-level keyword/built-in completion only — enough to make
- * `<script>` regions feel alive without paying the bundle / startup cost.
- *
- * To upgrade to a full TS language service later: replace this file with
- * one that constructs `ts.createLanguageService(...)` against a virtual
- * file system seeded with `buildVirtualDocumentContent(source, 'javascript')`.
- * The {@link EmbeddedService} contract is intentionally narrow so the swap
- * is a single import change.
+ * In VS Code, `src/client/embeddedScript.ts` asks the built-in JavaScript
+ * support first and this is only the fallback.  Other editors get just this.
  */
 
 import {

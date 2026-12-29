@@ -114,29 +114,6 @@ export function buildVirtualDocumentContent(
 }
 
 /**
- * Return the raw text from the most recent `<%` up to `offset`, or
- * `undefined` if the cursor is not inside a `<% ... %>` SS block.
- *
- * Used by the completion provider to decide which keyword snippets are
- * relevant given the typed prefix.
- */
-export function getSilverStripeBlockPrefix(
-  source: string,
-  offset: number
-): string | undefined {
-  const clampedOffset = clampOffset(source, offset);
-  const state = getSilverStripeStateAtOffset(source, clampedOffset);
-  if (state !== 'silverstripe') {
-    return undefined;
-  }
-  const blockStart = source.lastIndexOf('<%', clampedOffset);
-  if (blockStart === -1) {
-    return undefined;
-  }
-  return source.slice(blockStart, clampedOffset);
-}
-
-/**
  * Mask every character inside SilverStripe tokens with whitespace while
  * keeping `\n`, `\r`, and `\t` intact (so line / column numbers do not
  * shift).  Useful for any consumer that needs to scan for HTML / CSS / JS
@@ -275,7 +252,8 @@ function blankCharacter(character: string): string {
 }
 
 function createBlankBuffer(source: string): string[] {
-  return [...source].map(blankCharacter);
+  // Not `[...source]`, which would count an emoji as one character.
+  return source.split('').map(blankCharacter);
 }
 
 function copyRange(

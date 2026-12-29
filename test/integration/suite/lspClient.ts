@@ -8,6 +8,7 @@
 
 import * as path from 'path';
 import * as cp from 'child_process';
+import { URI } from 'vscode-uri';
 import {
   createProtocolConnection,
   StreamMessageReader,
@@ -25,6 +26,7 @@ import {
   HoverRequest,
   DocumentFormattingRequest,
   CodeActionRequest,
+  ConfigurationRequest,
   type PublishDiagnosticsParams,
   type Diagnostic,
 } from 'vscode-languageserver-protocol/node';
@@ -39,7 +41,8 @@ export interface LspHandle {
 // The compiled server bundle lives at `<project>/dist/server/server.js`.
 const SERVER_PATH = path.resolve(__dirname, '..', '..', '..', '..', 'dist', 'server', 'server.js');
 
-export async function startServer(): Promise<LspHandle> {
+/** Start a server.  `folder` is opened as the workspace, `settings` is `silverstripe.*`. */
+export async function startServer(folder?: string, settings?: object): Promise<LspHandle> {
   const child = cp.spawn(process.execPath, [SERVER_PATH, '--stdio'], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -62,12 +65,13 @@ export async function startServer(): Promise<LspHandle> {
     }
   );
 
+  connection.onRequest(ConfigurationRequest.type, ({ items }) => items.map(() => settings));
   connection.listen();
 
   await connection.sendRequest(InitializeRequest.type, {
     processId: process.pid,
     rootUri: null,
-    workspaceFolders: null,
+    workspaceFolders: folder ? [{ uri: URI.file(folder).toString(), name: 'site' }] : null,
     capabilities: {
       textDocument: {
         publishDiagnostics: {},
@@ -76,7 +80,7 @@ export async function startServer(): Promise<LspHandle> {
         codeAction: {},
         formatting: {},
       },
-      workspace: { configuration: false, workspaceFolders: false },
+      workspace: { configuration: settings !== undefined, workspaceFolders: false },
     },
     initializationOptions: {},
   });

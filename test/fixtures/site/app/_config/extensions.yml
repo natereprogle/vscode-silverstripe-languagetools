@@ -1,0 +1,6 @@
+---
+Name: app
+---
+App\Model\Person:
+  extensions:
+    - App\Model\PersonExtension

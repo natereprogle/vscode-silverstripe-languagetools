@@ -11,6 +11,8 @@
 
 import type { Diagnostic } from 'vscode-languageserver/node';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
+import type { DiagnosticLevel } from '../../../settings';
+import type { TemplateIndex } from '../../indexer/templateIndex';
 import type { IgnoreMap } from './ignoreDirectives';
 
 export interface RuleCollectContext {
@@ -22,24 +24,17 @@ export interface RuleCollectContext {
   ignoreMap: IgnoreMap;
   /** Mutable array that the rule should push produced diagnostics into. */
   out: Diagnostic[];
-  /**
-   * Workspace-derived data needed by rules.  Rules that don't need it can
-   * ignore it; rules that depend on the filesystem read this map of paths
-   * they should treat as authoritative `templates/` directories.
-   */
-  workspace: {
-    /** Absolute paths of every workspace `templates/` directory. */
-    templateDirs: string[];
-    /** `(absolutePath) => boolean` — used by file-existence checks. */
-    fileExists: (absolutePath: string) => boolean;
-    /** Absolute filesystem path of the source document, when known. */
-    documentFsPath: string | null;
-  };
+  /** Every template in the project; empty until indexing finishes. */
+  templates: TemplateIndex;
 }
 
 export interface DiagnosticRule {
   /** Unique diagnostic code (e.g. `'SS_E001'`).  Quick-fix matching key. */
   code: string;
+  /** Name under `silverstripe.diagnostics` and in `ssconfig.json`. */
+  setting: string;
+  /** Level when nothing configures it.  The runner applies the level. */
+  defaultLevel: DiagnosticLevel;
   /** Run the rule against the document; rules must not throw. */
   collect(context: RuleCollectContext): void;
 }

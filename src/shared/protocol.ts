@@ -8,30 +8,17 @@
 
 import {
   RequestType,
+  RequestType0,
   type TextDocumentIdentifier,
   type Position,
 } from 'vscode-languageserver-protocol';
 
 /* ── silverstripe/autoCloseTag ───────────────────────────────────────────── */
 
-/**
- * Settings forwarded with every auto-close request. The client resolves the
- * user-facing `enabled/disabled/inherit` modes against VS Code's own
- * `html.autoClosingTags` before sending so the server only sees concrete
- * booleans.
- */
-export interface AutoCloseTagSettings {
-  /** Auto-close plain HTML tags (`<div>` → `</div>`). */
-  html: boolean;
-  /** Auto-close SilverStripe block tags (`<% if … %>` → `<% end_if %>`). */
-  silverstripe: boolean;
-}
-
 export interface AutoCloseTagParams {
   textDocument: TextDocumentIdentifier;
   /** Offset immediately *after* the triggering `>` character. */
   position: Position;
-  settings: AutoCloseTagSettings;
 }
 
 export interface AutoCloseTagResult {
@@ -53,25 +40,29 @@ export const AutoCloseTagRequest: RequestType<
 
 /* ── silverstripe/reindex ────────────────────────────────────────────────── */
 
-export interface ReindexParams {
-  /** When true, force a full rebuild even if a cached index exists. */
-  force?: boolean;
-}
-
 export interface ReindexResult {
-  /** Total number of PHP classes added to the index. */
   classCount: number;
+  templateCount: number;
   /** Wall-clock duration of the indexing pass, in milliseconds. */
   durationMs: number;
 }
 
-export const ReindexRequest: RequestType<ReindexParams, ReindexResult, void> =
-  new RequestType<ReindexParams, ReindexResult, void>('silverstripe/reindex');
+export const ReindexRequest: RequestType0<ReindexResult, void> = new RequestType0<
+  ReindexResult,
+  void
+>('silverstripe/reindex');
 
-/* ── silverstripe/indexerState (server → client notification) ────────────── */
+/* ── silverstripe/embeddedScript ─────────────────────────────────────────── */
 
-export type IndexerState =
-  | { kind: 'idle' }
-  | { kind: 'building'; done: number; total: number }
-  | { kind: 'ready'; classCount: number }
-  | { kind: 'disabled' };
+export interface EmbeddedScriptParams {
+  textDocument: TextDocumentIdentifier;
+  position: Position;
+  feature: 'completion' | 'hover' | 'signature';
+}
+
+/**
+ * The document with everything but JavaScript blanked out, or null when the
+ * position is not JavaScript or SilverStripe has its own answer there.
+ */
+export const EmbeddedScriptRequest: RequestType<EmbeddedScriptParams, string | null, void> =
+  new RequestType<EmbeddedScriptParams, string | null, void>('silverstripe/embeddedScript');

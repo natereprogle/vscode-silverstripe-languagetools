@@ -3,7 +3,7 @@
  *
  * Spawn the language server, send a `textDocument/formatting` request for a
  * `<script>`-containing template, and assert that the resulting TextEdit
- * preserves nested JavaScript indentation (BUG B regression).
+ * preserves nested JavaScript indentation.
  */
 
 import * as assert from 'assert';
@@ -30,7 +30,7 @@ describe('LSP integration: formatting', function () {
     await handle.shutdown();
   });
 
-  it('preserves nested JS indent inside <script> (BUG B regression)', async () => {
+  it('preserves nested JS indent inside <script>', async () => {
     const src = [
       '<script>',
       'function foo() {',

@@ -19,9 +19,8 @@ template files (`*.ss`).  As of **v2.0** it is split into:
 3. **Shared protocol** — `src/shared/`.  Constants and the typed
    request/notification surface that links the two halves.
 
-Read `README.md` and the file-level docstrings on `server.ts`,
-`extension.ts`, `initialization.ts`, and `modeService.ts` for an
-architectural tour.
+Read `README.md` and the file-level docstrings on `server.ts`, `context.ts`,
+`project.ts`, `templateModel.ts` and `extension.ts` for an architectural tour.
 
 ---
 
@@ -41,13 +40,14 @@ repository.  Internalise them before any change.
    server dependencies into the extension bundle.  When the two halves
    need to share a type or constant, put it in `src/shared/`.
 
-3. **Pure feature logic lives under `src/server/features/<feature>/`
-   with no LSP imports.**  The LSP-aware adapter is the file in
-   `src/server/handlers/on<Feature>.ts`.  This separation is what makes
-   the server's unit-test suite fast and editor-independent.
+3. **Feature logic lives under `src/server/features/<feature>/` and never
+   touches the connection.**  It may use LSP *types*, but takes everything it
+   needs as arguments.  `src/server/server.ts` connects each request to its
+   feature.  This is what keeps the unit tests fast and editor-independent.
 
 4. **Adding a new diagnostic = touching one registry file.**  Append
-   to `src/server/features/diagnostics/rules/index.ts`.  The runner in
+   to `src/server/features/diagnostics/rules/index.ts`, and list its
+   setting in `package.json` and `schemas/ssconfig.schema.json`.  The runner in
    `runDiagnostics.ts` picks it up automatically.  If you find yourself
    editing `runDiagnostics.ts` or `codeActions.ts` to add a rule, stop —
    you're doing it wrong.
@@ -76,14 +76,19 @@ repository.  Internalise them before any change.
    in that case add the package to both `esbuild.js`'s `external`
    array AND remove `node_modules/` from `.vscodeignore`.
 
-8. **The two known bugs have regression tests at three levels.**  If
-   you touch the unclosed-block rule (Bug A) or the SS indenter
-   (Bug B), make sure these still pass:
+8. **Some past bugs have regression tests at several levels.**  If you touch
+   `unclosedBlockRule.ts` / `util/ssTags.ts` or `ssFormatter.ts`, make sure
+   these still pass:
    - Unit:  `test/server/diagnostics/unclosedBlock.test.ts`
+            `test/server/util/ssTags.test.ts`
             `test/server/formatter/ssFormatter.test.ts`
    - LSP:   `test/integration/suite/diagnostics.lsp.test.ts`
             `test/integration/suite/formatting.lsp.test.ts`
    - Host:  `test/client/suite/activation.test.ts`
+
+9. **Follow SilverStripe's own parser.**  When unsure whether template syntax
+   is valid, check `SSTemplateParser.peg` in `silverstripe/framework`.  Blocks
+   pair by nesting, never by indentation, and only `<%-- --%>` disables a tag.
 
 ---
 
@@ -98,11 +103,11 @@ Run from the repository root.  Node ≥ 20, npm ≥ 10.
 | `npm run compile` | check-types + dev build (sourcemaps on, no minify). |
 | `npm run package` | Production build with minification (`dist/**/*`). |
 | `npm run watch` | esbuild + tsc in watch mode. |
-| `npm run test:server` | 97 pure-logic unit tests, < 100 ms. |
-| `npm run test:integration` | 9 LSP-wire tests; spawns `dist/server/server.js`. |
-| `npm run test:client` | 6 tests inside a real VS Code via `@vscode/test-electron`. |
+| `npm run test:server` | Unit tests; run in well under a second. |
+| `npm run test:integration` | LSP-wire tests; spawns `dist/server/server.js`, so build first. |
+| `npm run test:client` | Tests inside a real VS Code via `@vscode/test-electron`; build first. |
 | `npm test` | All three suites in sequence. |
-| `npm run lint` | ESLint. |
+| `npm run lint` | oxlint. |
 | `npm run package:vsix` | Produce a `.vsix` artefact. |
 
 **Always run `npm run check-types` after a change** before declaring it
@@ -121,38 +126,42 @@ tests), say so explicitly in your hand-off message.
 
 ```
 src/
-  client/                              VS Code extension (~350 KB minified)
+  client/                              VS Code extension
     extension.ts                       activate(): boots LSP, wires commands
-    lspClient.ts                       vscode-languageclient configuration
+    lspClient.ts                       client configuration and file watchers
     commands.ts                        forceFormat, reindexProject
-    autoCloseBridge.ts                 `>` keystroke → silverstripe/autoCloseTag
+    embeddedScript.ts                  asks VS Code's JavaScript support inside <script>
+    autoCloseBridge.ts                 `>` keystroke -> silverstripe/autoCloseTag
+    indexPrompt.ts                     asks whether to index a project
+    trace.ts                           applies silverstripe.trace.server
     logger.ts                          shared "SilverStripe Language Tools" channel
-  server/                              Language Server (~46 KB minified)
-    server.ts                          createConnection + handler wiring (wire-list shape)
-    connection.ts                      singleton Connection
-    documents.ts                       TextDocuments<TextDocument> store
-    settings.ts                        silverstripe.* cache + auto-close inheritance
-    workspace.ts                       workspace folders + templates/ dir cache
-    initialization.ts                  onInitialize / onInitialized / onDidChangeConfiguration
+  server/                              Language Server
+    server.ts                          capabilities and every request handler
+    context.ts                         connection, documents, settings, project
+    settings.ts                        silverstripe.* cache
+    projectConfig.ts                   ssconfig.json: a project's levels and formatting
     logger.ts                          structured connection.console.* logger
     util/
+      ssTags.ts                        tag scanner and block matcher (pure)
       embeddedRegions.ts               mode-at-offset + virtual-doc masking (pure)
+      codeTokens.ts                    strings and comments in JS and CSS (pure)
       offset.ts                        line/col/position math (pure)
     features/
-      silverstripe/{keywords,completion,hover}.ts
-      embedded/{modeService,htmlMode,cssMode,jsMode}.ts
-      autoClose/decideAutoClose.ts     pure: insert what closer, if any
-      formatter/{index,htmlFormatter,ssFormatter,tokenizer}.ts
-      diagnostics/
-        rules/{commentMasking,ignoreDirectives,types,index,
-               unclosedBlockRule,missingDollarRule,
-               htmlCommentRule,unresolvedIncludeRule}.ts
-        runDiagnostics.ts              iterate registry, publishDiagnostics
-        codeActions.ts                 quick-fix builder
-      definition/resolver.ts           variable / include / Layout resolver
-      indexer/{phpIndexer,ssClassResolver,indexService}.ts
-    handlers/
-      on{Completion,Hover,Definition,CodeAction,Formatting,AutoCloseTag,Reindex}.ts
+      indexer/
+        project.ts                     builds the indexes and keeps them current
+        phpParser.ts                   one PHP file -> classes and members (pure)
+        phpIndex.ts                    all classes; loads vendor classes lazily
+        templateIndex.ts               all templates and who includes whom
+      template/
+        templateModel.ts               which class and scope applies at an offset
+        lookup.ts                      parses $Foo.Bar(1).Baz
+        {annotations,builtins}.ts
+      silverstripe/{keywords,completion,hover,definition,signatureHelp}.ts
+      embedded/{modeService,linkedTags,htmlMode,cssMode,jsMode}.ts
+      folding/folding.ts               what can be collapsed
+      autoClose/decideAutoClose.ts     insert what closer, if any
+      formatter/{index,htmlFormatter,htmlTokens,ssFormatter,embeddedCode,edits}.ts
+      diagnostics/{runDiagnostics,codeActions}.ts, rules/
   shared/
     constants.ts                       VOID_ELEMENTS, DIAGNOSTIC_SOURCE, etc.
     protocol.ts                        AutoCloseTagRequest, ReindexRequest types
@@ -161,6 +170,7 @@ test/
   server/        Mocha, pure logic.  No VS Code, no LSP child process.
   integration/   Mocha; spawns dist/server/server.js, drives JSON-RPC over stdio.
   client/        @vscode/test-electron; downloads VS Code and runs the real extension host.
+  fixtures/site/ A small SilverStripe project used by the server and wire tests.
 ```
 
 The build outputs:
@@ -180,8 +190,7 @@ There are **three tiers** with distinct guarantees.  When adding tests
 for a change, pick the lowest tier that can prove correctness:
 
 1. **`test/server/` — pure-logic mocha (preferred).**  No VS Code, no
-   LSP child process, no I/O outside `fs.existsSync` injected via
-   callbacks.  Tests run in tens of milliseconds.  Use this for any
+   LSP child process; the only I/O is reading `test/fixtures/`.  Tests run in tens of milliseconds.  Use this for any
    change in `src/server/features/**` that is pure logic — diagnostics,
    formatting, indexer parsing, definition resolver helpers.
 
@@ -198,8 +207,7 @@ for a change, pick the lowest tier that can prove correctness:
    `vscode.languages.getDiagnostics()` polling.
 
 When you fix a bug, **add a regression test at the lowest meaningful
-tier** so future agents can't regress it without noticing.  Bug A and
-Bug B each have coverage at all three.
+tier** so future agents can't regress it without noticing.
 
 ---
 
@@ -241,37 +249,30 @@ require failure shows the unresolved path.
 
 Three places must be in sync:
 
-1. The handler in `src/server/handlers/on<X>.ts`.
-2. The `connection.on<X>(handle<X>)` wire-up in `src/server/server.ts`.
-3. The capability flag in `src/server/initialization.ts`'s
-   `onInitialize` response — VS Code only sends requests for
+1. The feature in `src/server/features/`.
+2. The `connection.on<X>(...)` handler in `src/server/server.ts`.
+3. The capability flag in the `onInitialize` response in the same file — VS Code only sends requests for
    capabilities the server advertised.
 
 ### "I changed a setting but the server didn't notice"
 
-The settings service caches per-scope.  On
-`workspace/didChangeConfiguration` we call `settingsService().invalidate()`
-which clears the cache.  If you add a new setting, also ensure
-`initialization.ts`'s config-change handler reacts to it (the indexer
-restart logic is a good template).
+The settings service caches per scope, and `onDidChangeConfiguration` in
+`server.ts` clears that cache.  Read settings through `settings.getSettings()`
+when you need them rather than keeping a copy.
 
 ### "My diagnostic shows up in tests but not in the editor"
 
-The runner only fires on `documents.onDidChangeContent` (declared in
-`server.ts`).  If the test file is opened but never modified, no event
-fires — VS Code's standard behaviour is to send `didOpen` followed by
-the file's content, which the textdocument library treats as a content
-event.  This should "just work"; if it doesn't, check that the
-document's `languageId` is `silverstripe`.
+Diagnostics run when a document opens or changes, and again for every open
+document when the index changes.  If nothing appears, check that the document's
+`languageId` is `silverstripe`.
 
 ### "The PHP indexer doesn't find my files"
 
-`fast-glob` patterns are workspace-folder-relative.  The default scan
-covers `app/`, `src/`, `themes/`, `mysite/`.  Use
-`silverstripe.index.includeFolders` to opt in to non-default folders,
-or `silverstripe.index.includeVendor` to scan `vendor/`.  The index
-ignores files outside any workspace folder — there is no support for
-ad-hoc files opened from disk.
+All PHP in the workspace is indexed except `vendor/`, whose classes are loaded
+through Composer's PSR-4 map when first referred to.  Check
+`silverstripe.index.exclude` and `includeFolders`, and that
+`vendor/composer/installed.json` exists.  Files outside every workspace folder
+are not indexed.
 
 ---
 
@@ -289,19 +290,14 @@ ad-hoc files opened from disk.
   from a rule file follow `CODE_<NAME>` (`CODE_MISSING_DOLLAR`).
 - **Comments.**  File-level docstrings explain *why* a module exists
   and how it fits.  Keep inline comments rare and focused on
-  surprising behaviour (the Bug A and Bug B fix comments are the
-  template — they explain the failure mode and link the fix to the
-  test that locks it in).
+  surprising behaviour.
 - **No emojis in source.**  They sneak into log messages and confuse
   greps.  Markdown documentation may use them sparingly.
 - **Logging.**  Use the structured logger
-  (`logDebug/logInfo/logWarn/logError`) with a context object, not
+  (`logInfo` / `logError`) with a context object, not
   `console.log`.  Logs flow to the user's "SilverStripe Language
-  Tools" output channel via the LSP transport.  Levels:
-    - `debug` — per-operation traces (timings, modes).  Off by default.
-    - `info`  — lifecycle (init, index build start/end, settings change).
-    - `warn`  — recoverable issues (one PHP file failed to parse).
-    - `error` — handler throws, embedded service init failures.
+  Tools" output channel via the LSP transport.  `info` is for
+  lifecycle events and `error` for failures.
 
 ---
 
@@ -312,7 +308,7 @@ When working on this codebase, follow this order:
 1. **Read the relevant file-level docstrings.**  The architecture is
    documented inline; do not invent a design from the README alone.
 2. **Identify which tier of the architecture you're touching** — pure
-   logic, LSP handler, extension client.  See "Hard rules" #1–#4.
+   logic, LSP handler (`server.ts`), extension client.  See "Hard rules" #1–#4.
 3. **Make the change.**
 4. **Run `npm run check-types`.**  Fix every error before proceeding.
 5. **Add or extend tests at the lowest meaningful tier** — see
@@ -326,21 +322,18 @@ When working on this codebase, follow this order:
 
 ## Things NOT to do
 
-- Don't reintroduce VS Code virtual-document delegation
-  (`silverstripe-embedded-content://`).  The v2 architecture deliberately
-  replaced that with bundled `vscode-html-languageservice` and
-  `vscode-css-languageservice`.
-- Don't bundle the `typescript` package into the server.  It's ~10 MB
-  and the current `jsMode.ts` ships keyword completion only by design.
-  See the docstring in `features/embedded/jsMode.ts` for the upgrade
-  path when a contributor actually wants the full TS language service.
+- Don't send HTML or CSS through VS Code virtual documents.  The server answers
+  those with bundled `vscode-html-languageservice` and
+  `vscode-css-languageservice`.  JavaScript is the one exception: see
+  `src/client/embeddedScript.ts`.
+- Don't bundle the `typescript` package into the server.  VS Code already has it,
+  and `embeddedScript.ts` uses that copy.
 - Don't add `--no-verify`, `--no-gpg-sign`, or any other hook-bypass
   flag to git operations.
 - Don't move the bug-fix sites (`unclosedBlockRule.ts` and
-  `ssFormatter.ts`).  Their locations are referenced from the README
-  and the regression tests.
+  `ssFormatter.ts`).  Their locations are referenced from the regression tests.
 - Don't change the diagnostic codes (`SS_E001`, `SS_W001`, `SS_W002`,
-  `SS_H001`).  External tooling and the user's existing
+  `SS_W003`, `SS_H001`).  External tooling and the user's existing
   `silverstripe-ignore` directives reference them by name.
 - Don't *remove* `node_modules/` from `.vscodeignore` unless you also
   externalise a runtime dependency from `esbuild.js`.  As of v2 the
@@ -354,8 +347,6 @@ When working on this codebase, follow this order:
 
 - Read the closest file-level docstring.
 - Run `npm run check-types && npm test`.
-- If a test name mentions "BUG A" or "BUG B" and your change touched
-  that area, that's the regression test — make sure it still passes.
 - Prefer adding a test over deleting one.  If a test seems wrong,
   surface the reasoning in your hand-off message rather than silently
   removing it.

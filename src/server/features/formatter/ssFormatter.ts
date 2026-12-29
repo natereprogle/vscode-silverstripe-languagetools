@@ -1,375 +1,241 @@
 /**
  * ssFormatter.ts
  *
- * Two complementary formatting passes specific to SilverStripe template
- * syntax:
+ * The SilverStripe-specific formatting passes:
  *
- * 1. {@link normalizeBlockTags} — pre-process the raw source so SS control
- *    block tags sit on their own lines before js-beautify runs.  This
- *    gives the HTML formatter cleaner structure to work with.
+ * 1. {@link normalizeBlockTags} puts block tags on their own lines before
+ *    js-beautify runs.
+ * 2. {@link realignMultilineTags} moves the later lines of a tag along with
+ *    its first line, which is the only one js-beautify moves.
+ * 3. {@link applySSIndentation} re-indents js-beautify's output so that open
+ *    SilverStripe blocks add a level, just like open HTML elements.
  *
- * 2. {@link applySSIndentation} — post-process the restored source by
- *    layering an additional indent level for every open SS block (`if`,
- *    `loop`, `with`, `cached`, `uncached`) on top of the HTML
- *    indentation that js-beautify already established.
- *
- * BUG-B FIX — embedded JS/CSS indentation preservation
- * ----------------------------------------------------
- * The original implementation called `.trim()` on every line and then
- * re-indented purely from the stack depths, which silently wiped out the
- * per-line indentation that js-beautify had applied inside `<script>` and
- * `<style>` blocks.  The result was that every line of JavaScript or CSS
- * ended up at the same column.
- *
- * The new pass tracks when the walker is inside a `<script>` or `<style>`
- * tag and, while inside, preserves the original leading whitespace from
- * js-beautify.  It still adds an `ssDepth * indentStr` offset so wrapping
- * the script in an outer `<% if %>` continues to nest correctly.
+ * js-beautify treats `<% … %>` as opaque text, so it cannot do any of this itself.
  */
 
-import { VOID_ELEMENTS } from '../../../shared/constants';
+import { blockNames, blockRole, scanTags, type BlockRole, type SsTag } from '../../util/ssTags';
+import { scanHtml, type HtmlToken } from './htmlTokens';
 
-// ─── Keyword sets ────────────────────────────────────────────────────────────
-
-const BLOCK_OPENERS = new Set(['if', 'with', 'loop', 'cached', 'uncached']);
-const BLOCK_MIDDLES = new Set(['else', 'else_if']);
-const BLOCK_CLOSERS = new Set([
-  'end_if',
-  'end_with',
-  'end_loop',
-  'end_cached',
-  'end_uncached',
-]);
-
-/** Embedded-language tags that hold "opaque" content js-beautify will format. */
-const EMBEDDED_HOST_TAGS = new Set(['script', 'style']);
-
-// ─── Regex helpers ───────────────────────────────────────────────────────────
-
-const SOLE_BLOCK_TAG_RE = /^\s*<%\s*([a-z_]+)\b[^%]*%>\s*$/;
-
-const ANY_BLOCK_CONTROL_TAG_RE =
-  /(?:^|(?<=[^"'=]))<%\s*(if|else_if|else|end_if|with|end_with|loop|end_loop|cached|end_cached|uncached|end_uncached)\b[^%]*%>/g;
-
-const SPLIT_BLOCK_TAG_RE =
-  /(?:\r?\n\s*)?<%\s*(?:if|else_if|else|end_if|with|end_with|loop|end_loop|cached|end_cached|uncached|end_uncached)\b[^%]*%>(?:\s*\r?\n)?/g;
-
-// ─── Public API ──────────────────────────────────────────────────────────────
-
-/**
- * Ensure each SS block control tag is on its own line.
- *
- * Only block-control tags (if/else/end_if/with/loop/…) are split.  Tags
- * already alone on a line are left untouched.  Tags inside HTML attribute
- * values are detected (by checking for a preceding `=`, `"`, or `'`) and
- * left in place.
- */
+/** Put each block tag on its own line, except inside attributes and raw text. */
 export function normalizeBlockTags(source: string): string {
-  const lines = source.split('\n');
-  const out: string[] = [];
+  const tags = scanTags(source);
+  const names = blockNames(tags);
+  const inside = rangeFinder(scanHtml(source));
 
-  for (const line of lines) {
-    if (SOLE_BLOCK_TAG_RE.test(line)) {
-      out.push(line);
+  let out = '';
+  let last = 0;
+  for (const tag of tags) {
+    if (blockRole(tag.keyword, names) === 'none' || inside(tag.start)) {
       continue;
     }
+    const lineStart = source.lastIndexOf('\n', tag.start - 1) + 1;
+    const indent = /^[ \t]*/.exec(source.slice(lineStart))![0];
 
-    ANY_BLOCK_CONTROL_TAG_RE.lastIndex = 0;
-    if (!ANY_BLOCK_CONTROL_TAG_RE.test(line)) {
-      out.push(line);
-      continue;
+    out += source.slice(last, tag.start);
+    if (out.slice(out.lastIndexOf('\n') + 1).trim() !== '') {
+      out = `${out.trimEnd()}\n${indent}`;
     }
+    out += source.slice(tag.start, tag.end);
 
-    const inAttrRe = /(?:=|"|')\s*<%/;
-    if (inAttrRe.test(line)) {
-      out.push(line);
-      continue;
-    }
-
-    const parts = splitLineAroundBlockTags(line);
-    for (const part of parts) {
-      if (part.trim() !== '') {
-        out.push(part);
-      }
+    last = tag.end;
+    const rest = /^[ \t]*(?=[^\s])/.exec(source.slice(tag.end));
+    if (rest) {
+      out += `\n${indent}`;
+      last += rest[0].length;
     }
   }
-
-  return out.join('\n');
+  return out + source.slice(last);
 }
 
-function splitLineAroundBlockTags(line: string): string[] {
-  const parts: string[] = [];
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  const leadingWs = line.match(/^(\s*)/)?.[1] ?? '';
-
-  SPLIT_BLOCK_TAG_RE.lastIndex = 0;
-  while ((match = SPLIT_BLOCK_TAG_RE.exec(line)) !== null) {
-    const before = line.slice(lastIndex, match.index);
-    if (before.trim()) {
-      parts.push(leadingWs + before.trim());
-    }
-    parts.push(leadingWs + match[0].trim());
-    lastIndex = match.index + match[0].length;
-  }
-
-  const after = line.slice(lastIndex);
-  if (after.trim()) {
-    parts.push(leadingWs + after.trim());
-  }
-
-  return parts;
-}
+const MULTILINE_TAG_RE = /<%--[\s\S]*?--%>|<%[\s\S]*?%>/g;
 
 /**
- * Apply SS block indentation on top of js-beautify's HTML indentation.
- *
- * The walker keeps two stacks:
- *  - `ssDepth` — number of open `<% if/loop/with/cached/uncached %>` blocks.
- *  - `htmlStack` — open HTML elements (annotated with the SS depth at which
- *    they were opened).
- *
- * For each line:
- *  - Block tags: emit at the appropriate depth, then mutate `ssDepth`.
- *  - Lines inside `<script>`: keep the original leading whitespace
- *    produced by js-beautify and prepend an `ssDepth × indentStr` offset
- *    (BUG B fix — js-beautify re-indented JS relative to position 0, so
- *    we add the SS-block offset to nest it under the surrounding `<% %>`).
- *  - Lines inside `<style>`: emit **verbatim** (the user's leading
- *    whitespace, no transform, no offset).  `<style>` content is opaque
- *    to js-beautify (`content_unformatted: ['style']` in
- *    `htmlFormatter.ts`), so the user-authored indent is the final
- *    indent.  Adding an offset would double-count.
- *  - Plain HTML / text lines: trim and re-indent to `(htmlStack.length +
- *    ssDepth) × indentStr`.
+ * Shift the later lines of each multi-line tag by as much as js-beautify moved
+ * its first line.  `before` and `after` are js-beautify's input and output.
  */
+export function realignMultilineTags(before: string, after: string): string {
+  const originals = [...before.matchAll(MULTILINE_TAG_RE)];
+  let i = 0;
+  return after.replace(MULTILINE_TAG_RE, (tag: string, offset: number) => {
+    const original = originals[i++];
+    if (original?.[0] !== tag || !tag.includes('\n')) {
+      return tag;
+    }
+    const from = lineIndent(before, original.index);
+    const to = lineIndent(after, offset);
+    return tag
+      .split('\n')
+      .map((line, n) => (n > 0 && line.startsWith(from) ? to + line.slice(from.length) : line))
+      .join('\n');
+  });
+}
+
+function lineIndent(source: string, offset: number): string {
+  const lineStart = offset === 0 ? 0 : source.lastIndexOf('\n', offset - 1) + 1;
+  return /^[ \t]*/.exec(source.slice(lineStart, offset))![0];
+}
+
+interface OpenBlock {
+  /** Indent level of the opening tag; its closer and branches align to it. */
+  level: number;
+  /** Open HTML elements when the block started. */
+  htmlBefore: string[];
+  /** Open HTML elements at the end of each finished branch. */
+  branches: string[][];
+  hasElse: boolean;
+}
+
+/** Re-indent `source` by its open HTML elements plus open SilverStripe blocks. */
 export function applySSIndentation(source: string, indentStr: string): string {
-  const lines = source.split('\n');
+  const tags = scanTags(source);
+  const names = blockNames(tags);
+  const htmlTokens = scanHtml(source);
+  const insideHtml = rangeFinder(htmlTokens.filter((t) => t.kind !== 'raw'));
+  const rawAt = rangeFinder(htmlTokens.filter((t) => t.kind === 'raw'));
+  // Multi-line constructs whose later lines move together with their first.
+  const spanAt = rangeFinder(
+    [
+      ...htmlTokens.filter((t) => t.kind !== 'raw'),
+      ...[...source.matchAll(MULTILINE_TAG_RE)].map((m) => ({
+        start: m.index,
+        end: m.index + m[0].length,
+      })),
+    ].sort((a, b) => a.start - b.start)
+  );
+
+  type Event = { start: number; end: number; html?: HtmlToken; role?: BlockRole; tag?: SsTag };
+  const events: Event[] = [
+    ...htmlTokens
+      .filter((t) => t.kind === 'open' || t.kind === 'close')
+      .map((html) => ({ start: html.start, end: html.end, html })),
+    ...tags
+      .map((tag) => ({ start: tag.start, end: tag.end, tag, role: blockRole(tag.keyword, names) }))
+      .filter(({ start, role }) => {
+        const raw = rawAt(start)?.name;
+        return role !== 'none' && !insideHtml(start) && raw !== 'pre' && raw !== 'textarea';
+      }),
+  ].sort((a, b) => a.start - b.start);
+
+  let html: string[] = [];
+  const blocks: OpenBlock[] = [];
+  // Never shallower than the enclosing block, even after a lone `</div>`.
+  const level = (): number =>
+    Math.max(html.length + blocks.length, (blocks[blocks.length - 1]?.level ?? -1) + 1);
+
+  const apply = (event: Event): void => {
+    if (event.html?.kind === 'open') {
+      html.push(event.html.name);
+    } else if (event.html) {
+      // Also drops unclosed children, e.g. `<ul><li>text</ul>`.
+      const i = html.lastIndexOf(event.html.name);
+      if (i !== -1) {
+        html.length = i;
+      }
+    } else if (event.role === 'open') {
+      blocks.push({ level: level(), htmlBefore: [...html], branches: [], hasElse: false });
+    } else {
+      const block = blocks[blocks.length - 1];
+      if (!block) {
+        return;
+      }
+      block.branches.push(html);
+      html = [...block.htmlBefore];
+      if (event.role === 'middle') {
+        block.hasElse ||= event.tag!.keyword === 'else';
+      } else {
+        blocks.pop();
+        // A block only changes the surrounding HTML when every path through it
+        // does so identically, e.g. both branches open the same `<div>`.
+        const [first, ...others] = block.branches;
+        if (block.hasElse && others.every((b) => b.join() === first.join())) {
+          html = first;
+        }
+      }
+    }
+  };
+
   const out: string[] = [];
-  let ssDepth = 0;
-  const htmlStack: Array<{ tagName: string; ssDepth: number }> = [];
+  /** Old and new indentation of the last line that was placed by level. */
+  let anchor = { from: '', to: '', blocks: 0 };
+  let next = 0;
+  let lineStart = 0;
 
-  for (const line of lines) {
-    const trimmed = line.trim();
+  for (const line of source.split('\n')) {
+    const lineEnd = lineStart + line.length;
+    const text = line.trim();
+    const indent = /^[ \t]*/.exec(line)![0];
+    const contentStart = lineStart + indent.length;
+    const raw = rawAt(lineStart);
+    const lead = events[next]?.start === contentStart ? events[next] : undefined;
 
-    // Detect an SS block control tag on its own line first — these always
-    // affect depth regardless of being inside a script/style block.
-    const tagMatch = trimmed.match(/^<%\s*([a-z_]+)\b/);
-    if (tagMatch) {
-      const kw = tagMatch[1];
-      if (BLOCK_CLOSERS.has(kw)) {
-        const nextDepth = Math.max(0, ssDepth - 1);
-        discardHtmlTagsForDepth(htmlStack, nextDepth);
-        out.push(indentStr.repeat(htmlStack.length + nextDepth) + trimmed);
-        ssDepth = nextDepth;
-        continue;
-      }
-      if (BLOCK_MIDDLES.has(kw)) {
-        const branchDepth = Math.max(0, ssDepth - 1);
-        discardHtmlTagsForDepth(htmlStack, branchDepth);
-        out.push(indentStr.repeat(htmlStack.length + branchDepth) + trimmed);
-        continue;
-      }
-      if (BLOCK_OPENERS.has(kw)) {
-        out.push(indentStr.repeat(htmlStack.length + ssDepth) + trimmed);
-        ssDepth += 1;
-        continue;
-      }
-      // Non-block SS tag (include, require, etc.): emit without depth change.
-      out.push(indentStr.repeat(htmlStack.length + ssDepth) + trimmed);
-      continue;
-    }
+    const follow = (extra = ''): string =>
+      anchor.to + extra + (indent.startsWith(anchor.from) ? indent.slice(anchor.from.length) : '') + text;
 
-    if (trimmed === '') {
+    // The line break before `</pre>` is content too, so look one back as well.
+    const verbatim = (raw ?? rawAt(lineStart - 1))?.name;
+
+    if (verbatim === 'pre' || verbatim === 'textarea') {
+      out.push(line);
+    } else if (text === '') {
       out.push('');
-      continue;
+    } else if (spanAt(lineStart)) {
+      out.push(follow());
+    } else if (raw?.name === 'style' && !lead) {
+      out.push(line.trimEnd());
+    } else if (raw?.name === 'script' && !lead && rawAt(contentStart)) {
+      out.push(follow(indentStr.repeat(Math.max(0, blocks.length - anchor.blocks))));
+    } else {
+      let target = level();
+      if (lead?.role === 'middle' || lead?.role === 'close') {
+        target = blocks[blocks.length - 1]?.level ?? target;
+      } else {
+        // Closing tags at the start of a line dedent that line.
+        let at = contentStart;
+        while (events[next]?.html?.kind === 'close' && events[next].start === at) {
+          apply(events[next]);
+          at = events[next].end;
+          at += /^[ \t]*/.exec(source.slice(at, lineEnd))![0].length;
+          next += 1;
+          target = level();
+        }
+      }
+      const to = indentStr.repeat(target);
+      // Lines inside a script stay relative to its `<script>` tag.
+      if (raw?.name !== 'script' || !rawAt(contentStart)) {
+        anchor = { from: indent, to, blocks: blocks.length };
+      }
+      out.push(to + text);
     }
 
-    // BUG B FIX (script + style)
-    // ──────────────────────────
-    // When inside an embedded host (`<script>` or `<style>`), the line's
-    // original whitespace is meaningful and must NOT be trimmed.  How we
-    // build the output line depends on whether js-beautify reformatted
-    // the host's contents:
-    //
-    //   • `<script>` — js-beautify ran its JS sub-formatter, so leading
-    //     whitespace reflects nesting relative to position 0.  Preserve
-    //     it and prepend `ssDepth × indentStr` so the script content
-    //     nests correctly under any surrounding `<% if %>` block.
-    //
-    //   • `<style>` — js-beautify treats `<style>` as
-    //     `content_unformatted` (see `htmlFormatter.ts`), so the user's
-    //     whitespace IS the final whitespace.  Emit verbatim.  Adding
-    //     `ssDepth × indentStr` would double-count.
-    const embeddedHost = currentEmbeddedHost(htmlStack);
-    if (embeddedHost !== null) {
-      const closesEmbeddedHost = closesEmbeddedHostAtLineStart(trimmed);
-      if (closesEmbeddedHost) {
-        // The closing </script>/</style>: this and any following text on the
-        // line return to "outside" indentation. Treat it like a normal HTML
-        // line: strip leading closers from the stack and emit at the
-        // resulting depth.
-        discardHtmlTagsForDepth(htmlStack, ssDepth);
-        const contentWithoutLeadingClosers = stripLeadingClosingTags(trimmed, htmlStack);
-        out.push(indentStr.repeat(htmlStack.length + ssDepth) + trimmed);
-        updateHtmlStack(contentWithoutLeadingClosers, htmlStack, ssDepth);
-        continue;
-      }
-      if (embeddedHost === 'style') {
-        // Verbatim — preserve the user's whitespace exactly.
-        out.push(line.replace(/\s+$/, ''));
-        continue;
-      }
-      // script: keep the original leading whitespace + SS offset.
-      const originalLeadingWs = line.match(/^([ \t]*)/)?.[0] ?? '';
-      const restOfLine = line.slice(originalLeadingWs.length);
-      out.push(indentStr.repeat(ssDepth) + originalLeadingWs + restOfLine.trimEnd());
-      // The line might itself contain a nested <script>/<style> close — but
-      // js-beautify never produces that, and tracking it would require
-      // re-tokenising.  Skip the html-stack update while inside embedded
-      // content; the eventual closing tag is handled above.
-      continue;
+    while (next < events.length && events[next].start < lineEnd) {
+      apply(events[next]);
+      next += 1;
     }
-
-    // Plain HTML / text line: original behaviour.
-    discardHtmlTagsForDepth(htmlStack, ssDepth);
-    const contentWithoutLeadingClosers = stripLeadingClosingTags(trimmed, htmlStack);
-    out.push(indentStr.repeat(htmlStack.length + ssDepth) + trimmed);
-    updateHtmlStack(contentWithoutLeadingClosers, htmlStack, ssDepth);
+    lineStart = lineEnd + 1;
   }
 
   return out.join('\n');
 }
 
-// ─── Embedded-host detection ────────────────────────────────────────────────
-
-/**
- * Walks `htmlStack` top-down and returns the innermost embedded host tag
- * (`'script'` or `'style'`) or `null` if the cursor is not inside one.
- * Used to decide whether js-beautify will have re-indented this line
- * (`'script'`) or whether it is opaque user-authored content (`'style'`).
- */
-function currentEmbeddedHost(
-  htmlStack: ReadonlyArray<{ tagName: string }>
-): 'script' | 'style' | null {
-  for (let i = htmlStack.length - 1; i >= 0; i -= 1) {
-    const t = htmlStack[i].tagName;
-    if (t === 'script' || t === 'style') {
-      return t;
-    }
-  }
-  return null;
+interface Range {
+  start: number;
+  end: number;
 }
 
-function closesEmbeddedHostAtLineStart(trimmed: string): boolean {
-  const m = /^<\/([A-Za-z][\w:-]*)/.exec(trimmed);
-  if (!m) {
-    return false;
-  }
-  return EMBEDDED_HOST_TAGS.has(m[1].toLowerCase());
-}
-
-// ─── HTML-stack maintenance ─────────────────────────────────────────────────
-
-function discardHtmlTagsForDepth(
-  htmlStack: Array<{ tagName: string; ssDepth: number }>,
-  allowedDepth: number
-): void {
-  while (
-    htmlStack.length > 0 &&
-    htmlStack[htmlStack.length - 1].ssDepth > allowedDepth
-  ) {
-    htmlStack.pop();
-  }
-}
-
-function stripLeadingClosingTags(
-  content: string,
-  htmlStack: Array<{ tagName: string; ssDepth: number }>
-): string {
-  const leadingCloseTagRe = /<\/([A-Za-z][\w:-]*)\s*>/gy;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = leadingCloseTagRe.exec(content)) !== null) {
-    popHtmlTag(htmlStack, match[1].toLowerCase());
-    lastIndex = leadingCloseTagRe.lastIndex;
-    while (/\s/.test(content[lastIndex] ?? '')) {
-      lastIndex += 1;
-    }
-  }
-
-  return content.slice(lastIndex);
-}
-
-function updateHtmlStack(
-  content: string,
-  htmlStack: Array<{ tagName: string; ssDepth: number }>,
-  ssDepth: number
-): void {
-  const tempStack: string[] = [];
-  const tagRe = /<\/?([A-Za-z][\w:-]*)\b[^>]*>/g;
-  const sanitizedContent = content.replace(/<!--[\s\S]*?-->/g, '');
-  let match: RegExpExecArray | null;
-
-  while ((match = tagRe.exec(sanitizedContent)) !== null) {
-    const tag = match[0];
-    const tagName = match[1].toLowerCase();
-
-    if (tag.startsWith('</')) {
-      if (tempStack.length > 0 && tempStack[tempStack.length - 1] === tagName) {
-        tempStack.pop();
+/** Look up the range strictly containing an offset.  `ranges` must be sorted. */
+function rangeFinder<T extends Range>(ranges: readonly T[]): (offset: number) => T | undefined {
+  return (offset) => {
+    let low = 0;
+    let high = ranges.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (ranges[mid].start < offset) {
+        low = mid + 1;
       } else {
-        popHtmlTag(htmlStack, tagName);
+        high = mid;
       }
-      continue;
     }
-
-    if (VOID_ELEMENTS.has(tagName) || tag.endsWith('/>')) {
-      continue;
-    }
-
-    tempStack.push(tagName);
-  }
-
-  for (const tagName of tempStack) {
-    htmlStack.push({ tagName, ssDepth });
-  }
-}
-
-function popHtmlTag(
-  htmlStack: Array<{ tagName: string; ssDepth: number }>,
-  tagName: string
-): void {
-  for (let index = htmlStack.length - 1; index >= 0; index -= 1) {
-    if (htmlStack[index].tagName === tagName) {
-      htmlStack.splice(index, 1);
-      return;
-    }
-  }
-}
-
-/**
- * Classify whether a line is an SS block opener, middle, closer, include, or
- * other.  Exposed for tests and external consumers — the indenter inlines its
- * own classification for speed.
- */
-export function classifyLine(
-  line: string
-): 'opener' | 'middle' | 'closer' | 'include' | 'other' {
-  const m = line.trim().match(/^<%\s*([a-z_]+)\b/);
-  if (!m) {
-    return 'other';
-  }
-  const kw = m[1];
-  if (BLOCK_OPENERS.has(kw)) {
-    return 'opener';
-  }
-  if (BLOCK_MIDDLES.has(kw)) {
-    return 'middle';
-  }
-  if (BLOCK_CLOSERS.has(kw)) {
-    return 'closer';
-  }
-  return 'include';
+    const range = ranges[low - 1];
+    return range && offset < range.end ? range : undefined;
+  };
 }

@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript"
+  ],
+  "jsPlugins": [
+    "@stylistic/eslint-plugin"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "@stylistic/semi": "warn",
+    "curly": "warn",
+    "eqeqeq": "warn",
+    "no-throw-literal": "warn",
+    "typescript/no-explicit-any": "error"
+  },
+  "ignorePatterns": [
+    "dist",
+    "out-test",
+    "out-test-client"
+  ]
+}

@@ -32,6 +32,26 @@ describe('missingDollarRule.detectBareVariables()', () => {
     assert.strictEqual(issues[0].name, 'Items');
   });
 
+  it('accepts literals and conditional cache blocks', () => {
+    const source = '<% if true %><% end_if %><% cached if $A %><% end_cached %><% cached unless $A %><% end_cached %>';
+    assert.deepStrictEqual(detectBareVariables(source), []);
+  });
+
+  it('checks every part of a condition', () => {
+    const names = (source: string) => detectBareVariables(source).map((i) => i.name);
+    assert.deepStrictEqual(names('<% if Foo && not Bar || $Baz && Qux.Count %>'), ['Foo', 'Bar', 'Qux']);
+    assert.deepStrictEqual(names('<% else_if $A && B %>'), ['B']);
+  });
+
+  it('leaves the right side of a comparison alone, as it is a string', () => {
+    const source = '<% if $Status == Draft && $Type != Page %><% end_if %>';
+    assert.deepStrictEqual(detectBareVariables(source), []);
+  });
+
+  it('ignores operators inside strings', () => {
+    assert.deepStrictEqual(detectBareVariables(`<% if $A == "x && Foo" || $B == 'y || Bar' %>`), []);
+  });
+
   it('ignores tags inside comments', () => {
     assert.deepStrictEqual(
       detectBareVariables('<%-- <% if Foo %> --%>'),

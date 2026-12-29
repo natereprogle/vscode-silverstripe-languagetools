@@ -46,6 +46,7 @@ import {
   type EmbeddedLanguageMode,
   type HostLanguageMode,
 } from '../../util/embeddedRegions';
+import { replaceLookups } from '../template/lookup';
 import { htmlMode } from './htmlMode';
 import { cssMode } from './cssMode';
 import { jsMode } from './jsMode';
@@ -97,7 +98,11 @@ export function buildVirtualDocument(
   document: TextDocument,
   mode: HostLanguageMode
 ): TextDocument {
-  const content = buildVirtualDocumentContent(document.getText(), mode);
+  let content = buildVirtualDocumentContent(document.getText(), mode);
+  if (mode !== 'html') {
+    // `{$Width}px` would read as a block, so put a plain name in its place.
+    content = replaceLookups(content, 'x', mode === 'javascript');
+  }
   return TextDocument.create(
     `${VIRTUAL_URI_PREFIX}${encodeURIComponent(document.uri)}${VIRTUAL_EXT[mode]}`,
     VIRTUAL_LANGUAGE_ID[mode],
