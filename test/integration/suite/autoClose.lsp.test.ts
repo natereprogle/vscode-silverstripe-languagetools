@@ -32,20 +32,18 @@ describe('LSP integration: autoCloseTag', function () {
     const result = (await handle.connection.sendRequest(AutoCloseTagRequest, {
       textDocument: { uri: URI },
       position: { line: 0, character: src.length },
-      settings: { html: true, silverstripe: true },
     })) as AutoCloseTagResult | null;
     assert.ok(result, 'expected an auto-close result');
     assert.strictEqual(result!.kind, 'silverstripe');
     assert.ok(result!.snippet.includes('end_if'));
   });
 
-  it('returns end_uncached for `<% uncached %>` opener (BUG A surface)', async () => {
+  it('returns end_uncached for `<% uncached %>` opener', async () => {
     const src = '<% uncached %>';
     await openDocument(handle, URI, src);
     const result = (await handle.connection.sendRequest(AutoCloseTagRequest, {
       textDocument: { uri: URI },
       position: { line: 0, character: src.length },
-      settings: { html: true, silverstripe: true },
     })) as AutoCloseTagResult | null;
     assert.ok(result);
     assert.strictEqual(result!.kind, 'silverstripe');
@@ -58,7 +56,6 @@ describe('LSP integration: autoCloseTag', function () {
     const result = (await handle.connection.sendRequest(AutoCloseTagRequest, {
       textDocument: { uri: URI },
       position: { line: 0, character: src.length },
-      settings: { html: true, silverstripe: true },
     })) as AutoCloseTagResult | null;
     assert.strictEqual(result, null);
   });
@@ -69,7 +66,6 @@ describe('LSP integration: autoCloseTag', function () {
     const result = (await handle.connection.sendRequest(AutoCloseTagRequest, {
       textDocument: { uri: URI },
       position: { line: 0, character: src.length },
-      settings: { html: true, silverstripe: true },
     })) as AutoCloseTagResult | null;
     assert.strictEqual(result, null);
   });

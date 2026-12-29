@@ -25,9 +25,6 @@
  *     through `synchronize.fileEvents` and the server reacts to the
  *     resulting file-change notifications.
  *
- *   • `initializationOptions.storagePath` — `context.globalStorageUri`
- *     fsPath, used by the index service to persist `phpIndex.json`.
- *
  *   • `outputChannel` + `traceOutputChannel` — share the single
  *     "SilverStripe Language Tools" output channel created in
  *     `logger.ts` so the user has one place to look for both client
@@ -43,7 +40,10 @@ import {
   type ServerOptions,
 } from 'vscode-languageclient/node';
 
+import { createAutoCloseMiddleware } from './autoCloseBridge';
+import { createScriptMiddleware } from './embeddedScript';
 import { getOutputChannel, logInfo } from './logger';
+import { createTraceChannel } from './trace';
 import { SILVERSTRIPE_LANGUAGE_ID } from '../shared/constants';
 
 /**
@@ -68,17 +68,23 @@ export function createLanguageClient(context: vscode.ExtensionContext): Language
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ scheme: 'file', language: SILVERSTRIPE_LANGUAGE_ID }],
     synchronize: {
-      configurationSection: 'silverstripe',
-      fileEvents: [vscode.workspace.createFileSystemWatcher('**/*.{php,ss}')],
+      configurationSection: ['silverstripe', 'html.autoClosingTags'],
+      fileEvents: [
+        vscode.workspace.createFileSystemWatcher('**/*.{php,ss}'),
+        vscode.workspace.createFileSystemWatcher('**/_config/**/*.{yml,yaml}'),
+        vscode.workspace.createFileSystemWatcher('**/ssconfig.{json,json5}'),
+        vscode.workspace.createFileSystemWatcher('**/vendor/composer/installed.json'),
+      ],
     },
-    initializationOptions: {
-      storagePath: context.globalStorageUri.fsPath,
+    middleware: {
+      ...createScriptMiddleware(context, () => client),
+      ...createAutoCloseMiddleware(() => client),
     },
     outputChannel: getOutputChannel(),
-    traceOutputChannel: getOutputChannel(),
+    traceOutputChannel: createTraceChannel(),
   };
 
-  const client = new LanguageClient(
+  const client: LanguageClient = new LanguageClient(
     'silverstripeLanguageServer',
     'SilverStripe Language Server',
     serverOptions,

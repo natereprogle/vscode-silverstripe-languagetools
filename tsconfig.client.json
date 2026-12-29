@@ -2,7 +2,14 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "rootDir": "./src",
-    "outDir": "./dist/client"
+    "outDir": "./dist/client",
+    "types": [
+      "node",
+      "vscode"
+    ]
   },
-  "include": ["src/client/**/*.ts", "src/shared/**/*.ts"]
+  "include": [
+    "src/client/**/*.ts",
+    "src/shared/**/*.ts"
+  ]
 }

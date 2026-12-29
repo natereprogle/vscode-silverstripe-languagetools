@@ -23,16 +23,6 @@ export function lineAtOffset(source: string, offset: number): number {
   return line;
 }
 
-/** 0-based character offset within the containing line. */
-export function columnAtOffset(source: string, offset: number): number {
-  const safe = Math.min(offset, source.length);
-  let pos = safe - 1;
-  while (pos >= 0 && source[pos] !== '\n') {
-    pos -= 1;
-  }
-  return safe - (pos + 1);
-}
-
 export interface LineAndChar {
   line: number;
   character: number;
@@ -50,17 +40,4 @@ export function positionAt(source: string, offset: number): LineAndChar {
     }
   }
   return { line, character: safe - lineStart };
-}
-
-/** Inverse of {@link positionAt}: `(line, character)` → absolute offset. */
-export function offsetAt(source: string, position: LineAndChar): number {
-  let line = 0;
-  let i = 0;
-  while (line < position.line && i < source.length) {
-    if (source[i] === '\n') {
-      line += 1;
-    }
-    i += 1;
-  }
-  return Math.min(i + position.character, source.length);
 }

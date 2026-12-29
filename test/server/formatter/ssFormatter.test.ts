@@ -1,7 +1,7 @@
 /**
  * ssFormatter.test.ts
  *
- * Tests for the SS-specific formatting passes.  Includes the Bug B
+ * Tests for the SS-specific formatting passes.  Includes a
  * regression case: JS lines inside `<script>` must keep their nested
  * indentation after running `applySSIndentation`.
  */
@@ -9,7 +9,6 @@
 import * as assert from 'assert';
 import {
   applySSIndentation,
-  classifyLine,
   normalizeBlockTags,
 } from '../../../src/server/features/formatter/ssFormatter';
 import { format } from '../../../src/server/features/formatter';
@@ -62,8 +61,7 @@ describe('ssFormatter.applySSIndentation()', () => {
     assert.strictEqual(lines[6], '<% end_if %>');
   });
 
-  // ─── BUG B regression ─────────────────────────────────────────────────────
-  it('preserves nested JS indentation inside <script> (BUG B regression)', () => {
+  it('preserves nested JS indentation inside <script>', () => {
     // js-beautify will have indented JS lines with 4-space steps already.
     const input = [
       '<script>',
@@ -140,16 +138,6 @@ describe('ssFormatter.applySSIndentation()', () => {
   });
 });
 
-describe('ssFormatter.classifyLine()', () => {
-  it('classifies opener, middle, closer, include, other', () => {
-    assert.strictEqual(classifyLine('<% if $A %>'), 'opener');
-    assert.strictEqual(classifyLine('<% else %>'), 'middle');
-    assert.strictEqual(classifyLine('<% end_if %>'), 'closer');
-    assert.strictEqual(classifyLine('<% include Foo %>'), 'include');
-    assert.strictEqual(classifyLine('<p>Hi</p>'), 'other');
-  });
-});
-
 describe('ssFormatter.normalizeBlockTags()', () => {
   it('moves inline control tags onto their own lines', () => {
     const input = 'before<% if $A %>after';
@@ -159,7 +147,7 @@ describe('ssFormatter.normalizeBlockTags()', () => {
   });
 });
 
-describe('format() pipeline (BUG B end-to-end)', () => {
+describe('format() pipeline', () => {
   it('formats a script block with nested JS preserved', () => {
     const input = [
       '<script>',
@@ -185,7 +173,6 @@ describe('format() pipeline (BUG B end-to-end)', () => {
     );
   });
 
-  // ─── BUG B v2 regression ────────────────────────────────────────────────
   // The original fix only covered scripts with no SS tags inside.  Scripts
   // that contain `<% if … %>` / `<%-- … --%>` were being corrupted because
   // the tokenizer's `<!-- __SSBLK_N__ -->` placeholders are not valid
@@ -274,6 +261,52 @@ describe('format() pipeline (BUG B end-to-end)', () => {
       out.includes('<%-- this is an SS comment --%>'),
       `SS comment missing from:\n${out}`
     );
+  });
+
+  const cases: Record<string, [string[], string[]]> = {
+    'keeps attribute conditionals inline while splitting blocks around them': [
+      ['<% if $A %><div class="<% if $B %>x<% end_if %>">hi</div><% end_if %>', '<p>after</p>'],
+      ['<% if $A %>', '    <div class="<% if $B %>x<% end_if %>">hi</div>', '<% end_if %>', '<p>after</p>'],
+    ],
+    'never splits a template comment': [
+      ['<%-- shows <% cached %> syntax --%>', '<p>a</p>'],
+      ['<%-- shows <% cached %> syntax --%>', '<p>a</p>'],
+    ],
+    'indents cacheblock and custom blocks': [
+      ['<% cacheblock $K %>', '<% tabs %>', '<p>a</p>', '<% end_tabs %>', '<% end_cacheblock %>'],
+      ['<% cacheblock $K %>', '    <% tabs %>', '        <p>a</p>', '    <% end_tabs %>', '<% end_cacheblock %>'],
+    ],
+    'recovers after a conditional wrapper': [
+      ['<div>', '<% if $A %><div class="w"><% end_if %>', '<p>a</p>', '<% if $A %></div><% end_if %>', '<p>b</p>', '</div>', '<p>c</p>'],
+      ['<div>', '    <% if $A %>', '        <div class="w">', '    <% end_if %>', '    <p>a</p>', '    <% if $A %>', '        </div>', '    <% end_if %>', '    <p>b</p>', '</div>', '<p>c</p>'],
+    ],
+    'keeps the arguments of a multi-line include indented': [
+      ['<div>', '<% include Foo', '    A=$B,', '    C=$D %>', '</div>'],
+      ['<div>', '    <% include Foo', '        A=$B,', '        C=$D %>', '</div>'],
+    ],
+    'leaves <pre> alone': [
+      ['<% if $A %>', '<pre>', 'a', '  b', '</pre>', '<% end_if %>'],
+      ['<% if $A %>', '    <pre>', 'a', '  b', '</pre>', '<% end_if %>'],
+    ],
+    'leaves JavaScript template literals alone': [
+      ['<% if $A %>', '<script>', 'const a = `x', '  y`;', '</script>', '<% end_if %>'],
+      ['<% if $A %>', '    <script>', '        const a = `x', '  y`;', '    </script>', '<% end_if %>'],
+    ],
+  };
+  for (const [name, [input, expected]] of Object.entries(cases)) {
+    it(name, () => {
+      const out = format(input.join('\n'), DEFAULT_FORMAT_OPTS);
+      assert.deepStrictEqual(out.trimEnd().split('\n'), expected);
+      assert.strictEqual(format(out, DEFAULT_FORMAT_OPTS), out, 'not idempotent');
+    });
+  }
+
+  it('indents children of a tag whose attributes wrap', () => {
+    const out = format('<div class="a" id="b"><p>x</p></div>', {
+      ...DEFAULT_FORMAT_OPTS,
+      wrapAttributes: 'force',
+    });
+    assert.match(out, /\n {4}<p>x<\/p>\n<\/div>/);
   });
 
   it('is idempotent (format(format(x)) === format(x))', () => {

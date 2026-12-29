@@ -11,7 +11,6 @@
 
 import {
   Diagnostic,
-  DiagnosticSeverity,
 } from 'vscode-languageserver/node';
 import { DIAGNOSTIC_SOURCE } from '../../../../shared/constants';
 import { isIgnored, emptyIgnoreMap, type IgnoreMap } from './ignoreDirectives';
@@ -64,6 +63,8 @@ export function detectHtmlComments(
 
 export const htmlCommentRule: DiagnosticRule = {
   code: CODE_HTML_COMMENT,
+  setting: 'htmlComments',
+  defaultLevel: 'hint',
   collect({ source, document, ignoreMap, out }) {
     const issues = detectHtmlComments(source, ignoreMap);
 
@@ -74,7 +75,6 @@ export const htmlCommentRule: DiagnosticRule = {
         range: { start, end },
         message:
           "Prefer SilverStripe template comments (`<%-- … --%>`) over HTML comments (`<!-- … -->`). HTML comments are included in the page's rendered output and are visible to end users; SilverStripe template comments are stripped before the response is sent.",
-        severity: DiagnosticSeverity.Hint,
         code: CODE_HTML_COMMENT,
         source: DIAGNOSTIC_SOURCE,
       };

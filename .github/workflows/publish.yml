@@ -1,0 +1,46 @@
+# Publishes to the Visual Studio Marketplace when a version tag is pushed:
+#
+#     git tag v3.0.0 && git push origin v3.0.0
+#
+# There is no token to store.  GitHub proves to the Marketplace that this
+# repository and this workflow file are running, and the publisher's Trusted
+# Publishing policy allows them.  Renaming this file breaks that policy.
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write # Lets this job, and only this job, identify itself.
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      # The exact package that was just built and tested.
+      - uses: actions/download-artifact@v8
+        with:
+          name: vsix
+      - name: Check that the tag matches the version in package.json
+        id: package
+        run: |
+          file="silverstripe-language-tools-${GITHUB_REF_NAME#v}.vsix"
+          if [ ! -f "$file" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the packaged version: $(ls ./*.vsix)"
+            exit 1
+          fi
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+      - run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "$FILE"
+        env:
+          FILE: ${{ steps.package.outputs.file }}

@@ -1,88 +1,27 @@
 /**
- * unresolvedInclude.test.ts — pure-logic tests for SS_W002 helpers.
+ * unresolvedInclude.test.ts — SS_W002.
  */
 
 import * as assert from 'assert';
-import * as path from 'path';
-import {
-  buildIncludeCandidatePaths,
-  canResolveInclude,
-  detectUnresolvedIncludes,
-} from '../../../src/server/features/diagnostics/rules/unresolvedIncludeRule';
+
 import { buildIgnoreMapFromSource } from '../../../src/server/features/diagnostics/rules/ignoreDirectives';
+import { detectUnresolvedIncludes } from '../../../src/server/features/diagnostics/rules/unresolvedIncludeRule';
 
-describe('unresolvedIncludeRule', () => {
-  describe('buildIncludeCandidatePaths()', () => {
-    it('handles bare template names', () => {
-      assert.deepStrictEqual(buildIncludeCandidatePaths('SideBar'), [
-        path.join('Includes', 'SideBar.ss'),
-        'SideBar.ss',
-      ]);
-    });
-
-    it('handles namespaced template names with slashes', () => {
-      assert.deepStrictEqual(buildIncludeCandidatePaths('NS/SideBar'), [
-        path.join('NS', 'Includes', 'SideBar.ss'),
-        path.join('NS', 'SideBar.ss'),
-      ]);
-    });
-
-    it('handles backslash-namespaced template names', () => {
-      assert.deepStrictEqual(buildIncludeCandidatePaths('NS\\SideBar'), [
-        path.join('NS', 'Includes', 'SideBar.ss'),
-        path.join('NS', 'SideBar.ss'),
-      ]);
-    });
+describe('detectUnresolvedIncludes()', () => {
+  it('reports the name and position of a missing include', () => {
+    const [issue, ...rest] = detectUnresolvedIncludes('<p/>\n<% include NoSuch A=1 %>', () => false);
+    assert.deepStrictEqual(issue, { templateName: 'NoSuch', line: 1, offset: 16 });
+    assert.deepStrictEqual(rest, []);
   });
 
-  describe('canResolveInclude()', () => {
-    it('returns true when callback says the candidate exists', () => {
-      const ok = canResolveInclude(
-        'Foo',
-        ['/abs/templates'],
-        (p) => p === path.join('/abs/templates', 'Includes', 'Foo.ss')
-      );
-      assert.strictEqual(ok, true);
-    });
-
-    it('returns false when nothing matches', () => {
-      assert.strictEqual(
-        canResolveInclude('Foo', ['/abs/templates'], () => false),
-        false
-      );
-    });
+  it('accepts includes that exist', () => {
+    assert.deepStrictEqual(detectUnresolvedIncludes('<% include Foo %>', (n) => n === 'Foo'), []);
   });
 
-  describe('detectUnresolvedIncludes()', () => {
-    it('emits nothing in single-file mode (no template dirs)', () => {
-      const issues = detectUnresolvedIncludes(
-        '<% include Foo %>',
-        [],
-        () => true,
-        buildIgnoreMapFromSource('')
-      );
-      assert.deepStrictEqual(issues, []);
-    });
-
-    it('emits a finding for unresolved include', () => {
-      const issues = detectUnresolvedIncludes(
-        '<% include NoSuch %>',
-        ['/abs/templates'],
-        () => false,
-        buildIgnoreMapFromSource('')
-      );
-      assert.strictEqual(issues.length, 1);
-      assert.strictEqual(issues[0].templateName, 'NoSuch');
-    });
-
-    it('skips includes inside comments', () => {
-      const issues = detectUnresolvedIncludes(
-        '<%-- <% include NoSuch %> --%>',
-        ['/abs/templates'],
-        () => false,
-        buildIgnoreMapFromSource('')
-      );
-      assert.deepStrictEqual(issues, []);
-    });
+  it('skips comments and ignored lines', () => {
+    const source =
+      '<%-- <% include A %> --%>\n<%-- silverstripe-ignore next-line --%>\n<% include B %>';
+    const ignore = buildIgnoreMapFromSource(source);
+    assert.deepStrictEqual(detectUnresolvedIncludes(source, () => false, ignore), []);
   });
 });

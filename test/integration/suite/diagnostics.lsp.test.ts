@@ -3,8 +3,7 @@
  *
  * Spawn the compiled language server and assert it publishes the diagnostics
  * we expect for a known-broken `.ss` document, and (most importantly) does
- * NOT report a false positive for `<% uncached %>...<% end_uncached %>`
- * (Bug A regression).
+ * NOT report a false positive for `<% uncached %>...<% end_uncached %>`.
  */
 
 import * as assert from 'assert';
@@ -40,7 +39,7 @@ describe('LSP integration: diagnostics', function () {
     );
   });
 
-  it('does NOT report unclosed for `<% uncached %>...<% end_uncached %>` (BUG A regression)', async () => {
+  it('does NOT report unclosed for `<% uncached %>...<% end_uncached %>`', async () => {
     await openDocument(
       handle,
       URI_UNCACHED,

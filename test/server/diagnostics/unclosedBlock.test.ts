@@ -1,9 +1,7 @@
 /**
  * unclosedBlock.test.ts
  *
- * Pure-logic tests for `detectUnclosedBlocks`.  Includes Bug A regression
- * coverage: `<% uncached %>…<% end_uncached %>` must NOT be reported as
- * unclosed (the original regex was missing `end_uncached`).
+ * Pure-logic tests for `detectUnclosedBlocks`.
  */
 
 import * as assert from 'assert';
@@ -42,8 +40,7 @@ describe('unclosedBlockRule.detectUnclosedBlocks()', () => {
     );
   });
 
-  // ─── Bug A regression: end_uncached pairs ────────────────────────────────
-  it('returns empty for balanced uncached/end_uncached (BUG A REGRESSION)', () => {
+  it('returns empty for balanced uncached/end_uncached', () => {
     const src = '<% uncached %><p>Bypass cache</p><% end_uncached %>';
     assert.deepStrictEqual(
       detectUnclosedBlocks(src),
@@ -136,16 +133,9 @@ describe('unclosedBlockRule.detectUnclosedBlocks()', () => {
     assert.deepStrictEqual(detectUnclosedBlocks(src), []);
   });
 
-  it('ignores block-tag-looking text inside <style> blocks', () => {
-    const src = [
-      '<% if $X %>',
-      '  <style>',
-      '    /* <% end_if %> */',
-      '    a { content: "<% loop %>"; }',
-      '  </style>',
-      '<% end_if %>',
-    ].join('\n');
-    assert.deepStrictEqual(detectUnclosedBlocks(src), []);
+  it('treats tags inside <style> as live, because SilverStripe does', () => {
+    const issues = detectUnclosedBlocks('<style>/* <% end_if %> */</style>');
+    assert.deepStrictEqual(issues.map((i) => [i.keyword, i.isOrphan]), [['if', true]]);
   });
 
   // ─── Ignore-map suppression ──────────────────────────────────────────────

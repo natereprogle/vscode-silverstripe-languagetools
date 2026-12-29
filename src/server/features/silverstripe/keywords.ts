@@ -22,13 +22,13 @@ export interface SilverStripeTagDefinition {
    * stops. The opening `<% ` prefix is NOT included here — the completion
    * provider supplies it as part of the trigger context.
    */
-  snippet?: string;
+  snippet: string;
   /**
    * Lexicographic sort key. Uses a zero-padded numeric prefix (`'00-if'`,
    * `'01-if-else'`) so authoring-frequency order beats alphabetical order in
    * the completion list.
    */
-  sortText?: string;
+  sortText: string;
 }
 
 export const SILVERSTRIPE_TAG_DEFINITIONS: readonly SilverStripeTagDefinition[] = [
@@ -173,14 +173,4 @@ export function findSilverStripeTagDefinition(
   keyword: string
 ): SilverStripeTagDefinition | undefined {
   return SILVERSTRIPE_TAG_LOOKUP.get(keyword);
-}
-
-/**
- * Return `true` when `token` is a syntactically valid SilverStripe variable
- * reference (e.g. `$Title`, `$Page.Link`, `$Items.First.Title`).
- */
-export function isSilverStripeVariableReference(token: string): boolean {
-  return /^\$[A-Za-z_]\w*(?:\.(?:[A-Za-z_]\w*(?:\([^)]*\))?))*(?:\([^)]*\))?$/.test(
-    token
-  );
 }

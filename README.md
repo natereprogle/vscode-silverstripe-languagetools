@@ -1,209 +1,135 @@
 # SilverStripe Language Tools for VS Code
 
-A VS Code extension that provides first-class support for
-**SilverStripe CMS template files** (`*.ss`) — syntax highlighting, smart
-completions, hover documentation, auto-closing tags, diagnostics with quick
-fixes, formatting, and PHP-backed Go to Definition.
+Language support for **SilverStripe CMS templates** (`*.ss`): highlighting,
+completion, parameter hints, hover, Go to Definition, diagnostics with quick
+fixes, formatting and auto-closing tags.
 
-Starting with **v2.0**, every language-domain responsibility moved into a
-dedicated **Language Server** that conforms to the Language Server Protocol
-(LSP).  The VS Code extension is now a thin client that boots the server,
-forwards a couple of editor-only operations (`>`-keystroke auto-close,
-command palette entries), and lets the LSP do the heavy lifting.
-
----
-
-## Architecture overview
-
-```
-┌──────────────────────────────┐         ┌──────────────────────────────────┐
-│  VS Code extension (client)  │         │  Language Server (LSP, server)   │
-│  src/client/                 │         │  src/server/                     │
-│  ──────────────────────────  │         │  ──────────────────────────────  │
-│  • activates on .ss          │ JSON-RPC│  • diagnostics + code actions    │
-│  • spawns server (Node IPC)  │◄───────►│  • completion (SS + HTML/CSS/JS) │
-│  • registers commands        │  stdio  │  • hover                         │
-│  • bridges `>` keystroke     │         │  • go-to-definition              │
-│    to autoCloseTag request   │         │  • formatting (FIX: JS indent)   │
-│  • renders LSP traces in     │         │  • PHP indexer (fast-glob + fs)  │
-│    one output channel        │         │  • auto-close decision logic     │
-└──────────────────────────────┘         └──────────────────────────────────┘
-```
-
-The split delivers two concrete benefits:
-
-1. **Language features live in one place.**  Rules, parsers, indexers, and
-   formatters never touch a VS Code API — they're pure logic with mocha
-   tests that run in milliseconds, no editor required.
-2. **The server can move.**  The same `dist/server/server.js` could be
-   driven by any LSP-aware client (Neovim, Helix, etc.) without modifying
-   the extension code that powers it inside VS Code.
-
-The client bundle is **~350 KB minified**, the server **~1.8 MB**
-(includes `vscode-html-languageservice`, `vscode-css-languageservice`,
-`vscode-languageserver`, `fast-glob`, `js-beautify`, and every other
-runtime dependency).  Everything ships as two self-contained files —
-the published `.vsix` is **~500 KB** total and does not need
-`node_modules` at runtime.
-
-### Source layout
-
-```
-src/
-  client/                              # VS Code extension — thin
-    extension.ts                       # activate(): boots the LSP, wires commands
-    lspClient.ts                       # vscode-languageclient configuration
-    commands.ts                        # forceFormat / reindexProject palette entries
-    autoCloseBridge.ts                 # `>` keystroke → silverstripe/autoCloseTag
-    logger.ts                          # output channel + LSP trace mirroring
-
-  server/                              # Language Server — heavy
-    server.ts                          # createConnection + handler wiring
-    connection.ts                      # single Connection instance
-    documents.ts                       # TextDocuments<TextDocument> store
-    settings.ts                        # `silverstripe.*` settings cache
-    workspace.ts                       # workspace folders + templates/ cache
-    initialization.ts                  # onInitialize / onInitialized lifecycle
-    logger.ts                          # structured connection.console logger
-    util/
-      embeddedRegions.ts               # mode-at-offset + virtual document masking
-      offset.ts                        # line / col / position math
-    features/
-      silverstripe/{keywords,completion,hover}.ts
-      embedded/{modeService,htmlMode,cssMode,jsMode}.ts
-      autoClose/decideAutoClose.ts     # pure: should we insert a closer?
-      formatter/{index,htmlFormatter,ssFormatter,tokenizer}.ts
-      diagnostics/
-        rules/{commentMasking,ignoreDirectives,types,index,
-               unclosedBlockRule,missingDollarRule,
-               htmlCommentRule,unresolvedIncludeRule}.ts
-        runDiagnostics.ts              # iterate registry, publishDiagnostics
-        codeActions.ts                 # quick-fix builder
-      definition/resolver.ts           # variable / include / Layout resolver
-      indexer/{phpIndexer,ssClassResolver,indexService}.ts
-
-  shared/                              # typed surface used by both halves
-    constants.ts                       # VOID_ELEMENTS, DIAGNOSTIC_SOURCE, …
-    protocol.ts                        # silverstripe/autoCloseTag + reindex types
-```
-
-### Adding a new diagnostic rule
-
-1. Create `src/server/features/diagnostics/rules/myRule.ts`, export a
-   constant satisfying `DiagnosticRule` (see `types.ts`).
-2. Add it to the `DIAGNOSTIC_RULES` array in `rules/index.ts`.
-3. Add a `test/server/diagnostics/myRule.test.ts` covering the pure
-   detector.  Nothing else needs to change.
-
-### Adding a new LSP feature
-
-Each feature is wired in **three places**:
-
-1. **Pure logic** under `src/server/features/<feature>/` — no LSP imports.
-2. **Handler** under `src/server/handlers/on<Feature>.ts` — translates LSP
-   params to feature inputs.
-3. **Wire-up** in `src/server/server.ts` — one `connection.on<Foo>(...)`
-   line.
-
----
-
-## What changed in v2
-
-- **Architecture**: monolithic VS Code extension → thin client + LSP server.
-- **Bug A fixed**: `<% uncached %>...<% end_uncached %>` was being flagged
-  as unclosed.  The closing-tag regex was missing `end_uncached`.  The fix
-  lives in
-  [`src/server/features/diagnostics/rules/unclosedBlockRule.ts`](src/server/features/diagnostics/rules/unclosedBlockRule.ts);
-  regression tests exist at unit, LSP-wire, and extension-host levels.
-- **Bug B fixed**: every JavaScript line inside `<script>` was being
-  indented identically because the SS indenter trimmed each line and
-  re-indented from depth counters, wiping out the per-line whitespace
-  that js-beautify had produced.  The fix in
-  [`src/server/features/formatter/ssFormatter.ts`](src/server/features/formatter/ssFormatter.ts)
-  tracks "inside `<script>`/`<style>`" state and preserves the
-  embedded language's own indentation while still adding an outer SS
-  depth offset.
-- **Embedded languages**: HTML and CSS are now served by
-  `vscode-html-languageservice` and `vscode-css-languageservice`
-  bundled into the server itself (no more VS Code virtual-document
-  delegation).  JavaScript provides keyword-level completion with a
-  documented swap-in point for a full TypeScript language service.
-- **Logging**: a single
-  `SilverStripe Language Tools` output channel surfaces both client
-  lifecycle messages and every LSP trace (set
-  `silverstripe.trace.server` to `messages` / `verbose` to follow JSON-RPC).
+It reads your PHP as well as your templates, so it knows which class renders a
+template and what `$Foo` means inside a given `<% loop %>`.  The first time
+you open a project, it asks whether to index it, and keeps itself up to date from
+then on.
 
 ---
 
 ## Features
 
-All features from v1 are preserved; the user-facing surface (settings,
-commands, keybindings, diagnostic codes) is unchanged.
+### Knows what your templates can use
 
-### Syntax Highlighting (`.ss`)
+- **Finds the class behind a template** from its path
+  (`templates/App/Model/Person.ss`), from page types and their controllers, and
+  from `renderWith()` and similar calls in your PHP.
+- **Includes inherit their callers.**  `Includes/PersonBox.ss` offers whatever
+  is in scope where it is included, plus the arguments passed to it.
+- **Follows scope** through `<% loop %>`, `<% with %>`, `$Up`, `$Top` and chains
+  such as `$Posts.First.Writer.Name`.
+- **Sees dynamic members**: `$db`, `$has_one`, `$has_many`, `$many_many`,
+  `$casting`, getters, traits, extensions applied in PHP or YAML, and
+  `@property` / `@method` annotations.
 
-Full SilverStripe template syntax highlighting, including:
+When something can't be worked out, say so in a template comment:
 
-- **Template comments** — `<%-- comment --%>` (visually distinct from HTML `<!-- -->`)
-- **Block control tags** — `<% if %>`, `<% else_if %>`, `<% else %>`,
-  `<% end_if %>`, `<% with %>`, `<% end_with %>`, `<% loop %>`,
-  `<% end_loop %>`, `<% cached %>`, `<% end_cached %>`,
-  `<% uncached %>`, `<% end_uncached %>`
-- **Include / require directives** — `<% include TemplateName Arg=$Value %>`,
-  `<% require css("…") %>`, `<% require javascript("…") %>`
-- **Variables** — `$Title`, `$Content.FirstParagraph`,
-  `$Date.Format("d/m/Y")`, `$Up.Title`, `$Top.Title`
-- **Operators** — `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`,
-  `and`, `or`, `not`
-- **Literals** — strings, numbers, `true` / `false` / `null`
+```html
+<%--
+  @used-by app/src/Model/Person.php, app/src/Model/Staff.php
+  @var string $Heading  Shown above the photo
+  @var DataList<App\Model\Person> $Colleagues
+--%>
+```
 
-### Auto-close Tags
+- **`@used-by`** names the PHP that renders the template, relative to the template
+  or the workspace.  It replaces automatic detection.  The older
+  `<%-- used-by: ... --%>` on line 1 still works.
+- **`@var`** declares a variable and adds to whatever was detected.  The type and
+  description are optional.  Project classes don't need their namespace.  In an
+  include, it also documents the arguments for callers.
 
-- **HTML tags** auto-close on `>` (void elements excluded, existing closers
-  not duplicated).
-- **SilverStripe block tags** auto-close on `%>` — `<% if … %>` inserts
-  `<% end_if %>`, and likewise for `loop`, `with`, `cached`, `uncached`.
-- The DECISION (what / whether to insert) lives in the language server
-  under `features/autoClose/decideAutoClose.ts`.  The EDIT (calling
-  `editor.insertSnippet`) stays client-side because it's a VS Code-only
-  operation.
-- Insertion is merged into the same undo transaction as the triggering
-  keystroke.
+### Completion
 
-### Completions
+- `$` and `.`: the members available at that point, with their types.
+- `<% include `: template names, then the arguments that template uses and you
+  have not passed yet.
+- `<% `: keywords, with the closer for the current block first.
+- HTML and CSS come from the same language services VS Code uses.  `<script>`
+  uses VS Code's own JavaScript support, including hover and parameter hints.
 
-- Inside `<% … %>` — SilverStripe keyword snippets with frequency-ordered
-  prioritisation.
-- Inside `<script>` — basic JavaScript keyword completion (see
-  `features/embedded/jsMode.ts` for the documented TypeScript-LS upgrade
-  path).
-- Inside `<style>` — full CSS completion via `vscode-css-languageservice`.
-- Inside plain HTML — full HTML completion via `vscode-html-languageservice`.
+### Parameter hints
 
-### Hover Documentation
+Typing `(` or `,` in `$Image.Fill(300, 200)` shows the PHP method's parameters
+and highlights the current one, including inside nested calls and attributes.
 
-- SilverStripe control keywords — inline documentation for `if`, `loop`, …
-- `$Variable` expressions — scope hint and code-style preview.
-- HTML / CSS — delegated to the bundled language services.
+### Go to Definition and hover
 
-### Diagnostics and Quick Fixes
+`F12` or `Cmd/Ctrl+Click` on a variable, any part of a chain, an include or
+`$Layout`.  Hover shows where a member comes from and its type.
 
-| Code      | Severity  | Description                                                                                                                                                                                                                                                                |
-| --------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SS_E001` | ⛔ Error   | A block tag (`if`, `loop`, `with`, `cached`, `uncached`) is never closed, or a `<% end_* %>` has no matching opener.  **v2 fixes** `<% end_uncached %>` recognition and masks `<script>` / `<style>` bodies so JS / CSS string literals never trigger spurious detections. |
-| `SS_W001` | ⚠️ Warning | A variable inside a block tag is missing the required `$` prefix (e.g. `<% if Foo %>`).                                                                                                                                                                                    |
-| `SS_W002` | ⚠️ Warning | An `<% include TemplateName %>` cannot be resolved to an existing `.ss` file.                                                                                                                                                                                              |
-| `SS_H001` | 💡 Hint    | An HTML comment (`<!-- … -->`) is used where a SilverStripe template comment (`<%-- … --%>`) would be more appropriate.                                                                                                                                                    |
+### Highlighting
 
-Comments and the contents of `<script>` / `<style>` blocks are masked
-before structural rules run, so commented-out templates and JS / CSS
-strings never produce false positives.
+Every part of a tag is highlighted: operators and `not`, include arguments, and
+nested method arguments.  This also works inside HTML attributes, `<script>` and
+`<style>`.
+
+### Formatting
+
+**Format Document** indents HTML and SilverStripe blocks together, and formats
+the JavaScript and CSS in `<script>` and `<style>` around the directives in them.
+It leaves `<pre>`, `<textarea>` and JavaScript template literals as you wrote
+them, and formatting twice gives the same result as formatting once.
+
+For an `.html` file, run **SilverStripe: Format as SilverStripe/HTML Template**
+from the Command Palette.
+
+### Folding
+
+Blocks, HTML elements, comments and the code in `<script>` and `<style>` can be
+collapsed.  Closing tags stay visible, and each branch of an `if` collapses on
+its own.
+
+### Auto-close tags
+
+`>` closes HTML tags and `%>` closes SilverStripe blocks, unless the template
+already has the closer.
+
+Changing the name in an opening tag changes its closing tag too, and the other way
+around.  Turn this off with `silverstripe.autoRename.htmlTags`.
+
+### Diagnostics and quick fixes
+
+| Code      | Name                 | Default | Description |
+| --------- | -------------------- | ------- | ----------- |
+| `SS_E001` | `unclosedBlocks`     | Error   | A block is never closed, or an `<% end_* %>` has no matching opener. |
+| `SS_W001` | `missingDollar`      | Warning | A variable in a block tag is missing its `$`, e.g. `<% if Foo %>`. |
+| `SS_W002` | `unresolvedIncludes` | Warning | An included template does not exist in the project or its installed modules. |
+| `SS_W003` | `backslashes`        | Warning | A single backslash that SilverStripe will remove, e.g. `\d` in a script's regex. |
+| `SS_H001` | `htmlComments`       | Hint    | An HTML comment is used where a template comment (`<%-- --%>`), which visitors can't see, may fit. |
+
+Blocks are matched by nesting, as SilverStripe does it.  Indentation never causes
+an error; it only helps decide which tag to point at when one really is missing.
+As in SilverStripe, only `<%-- --%>` disables a tag.  Tags inside HTML comments,
+`<script>` and `<style>` still run, so they are still checked.
+
+#### Changing the levels
+
+Each diagnostic can be `off`, `hint`, `information`, `warning` or `error`.  Set
+`silverstripe.diagnostics.<name>` in VS Code, or share the levels with everyone
+on the project in [`ssconfig.json`](#sharing-settings-with-a-project).
+
+#### Backslashes (`SS_W003`)
+
+SilverStripe 5 and 6 remove single backslashes from template text.  `/\d+/` in a
+`<script>` reaches the browser as `/d+/`, and `'it\'s'` as the syntax error
+`'it's'`.  Write `\\d` to output `\d`.  A backslash at the end of a line is worse:
+SilverStripe drops the rest of the template or fails to render it.
+
+The rule checks scripts, styles and HTML attributes, and line endings anywhere.
 
 #### Quick Fixes
 
 | Fix                                                       | Triggered by               |
 | --------------------------------------------------------- | -------------------------- |
 | **Add `$` prefix** *(preferred)*                          | `SS_W001`                  |
+| **Add `$` prefix: all instances in file**                 | `SS_W001` (two or more)    |
+| **Escape backslashes: this instance** *(preferred)*       | `SS_W003`                  |
+| **Escape backslashes: all instances in file**             | `SS_W003` (two or more)    |
 | **Replace HTML comments: this instance** *(preferred)*    | `SS_H001`                  |
 | **Replace HTML comments: all instances in file**          | `SS_H001`                  |
 | **Suppress: add ignore comment for this line**            | Any                        |
@@ -219,86 +145,15 @@ strings never produce false positives.
 | `<%-- silverstripe-ignore disable --%>`   | Suppresses from this line downward.                            |
 | `<%-- silverstripe-ignore enable --%>`    | Re-enables a preceding `disable`.                              |
 
-### Go to Definition
-
-`Cmd+Click` / `F12` on a template variable or include name navigates to its
-PHP or template source.  Requires `silverstripe.index.enabled = true`.
-
-Resolution order — see [`src/server/features/definition/resolver.ts`](src/server/features/definition/resolver.ts):
-
-1. `<% include TemplateName %>` → resolved against all workspace `templates/` dirs.
-2. `$Layout` → sibling `Layout/<ClassName>.ss` template.
-3. `<%-- used-by: path/to/File.php --%>` directive on line 1 — restricts the lookup.
-4. Convention → infer the PHP FQCN from the template path, walk the class hierarchy.
-5. Chained variables (`$Page.Title`) → resolve `Page`'s return type, then look up `Title` in that type's hierarchy.
-6. Global fallback → all matching members in the index.
-
-### PHP Indexer
-
-The indexer runs entirely server-side using `fast-glob` + Node `fs`.  It
-persists `phpIndex.json` to the storage directory the client sends in
-`initializationOptions.storagePath` (i.e. VS Code's
-`context.globalStorageUri`).
-
-- **Auto-detection** of SilverStripe projects via `composer.json`.
-- **Cache load-then-refresh** so startup is instant when a cache exists.
-- **Incremental updates** on PHP saves.
-- **Debounced reindex** of PHP files related to a saved `.ss` template
-  (2 second debounce, coalesced).
-- **Manual rebuild** via the **SilverStripe: Re-index SilverStripe Project**
-  command — sends a custom `silverstripe/reindex` request to the server.
-
-### Formatting
-
-The formatter is a pure pipeline running in the LSP — see
-[`src/server/features/formatter/index.ts`](src/server/features/formatter/index.ts):
-
-1. Normalise CRLF → LF.
-2. Optionally move inline SS block tags onto their own lines.
-3. **Protect** SS tokens with HTML-safe placeholders (tokenizer.ts).
-4. Run js-beautify on the protected source (htmlFormatter.ts) — with
-   explicit `js` and `css` sub-options derived from the user's
-   tab/indent settings so `<script>` and `<style>` honour the same style.
-5. **Restore** SS tokens.
-6. Apply `applySSIndentation` — adds one indent level per open
-   `if` / `loop` / `with` / `cached` block, **preserving the per-line
-   whitespace inside `<script>` / `<style>` that js-beautify produced**
-   (the Bug B fix).
-7. Trim trailing whitespace, restore CRLF if needed.
-
-Formatting is **idempotent** — running it twice produces identical output
-(covered by `test/server/formatter/ssFormatter.test.ts`).
-
 ---
 
 ## Installation
 
-1. Install from the VS Code Marketplace (search for **SilverStripe Language Tools**), **or**
+1. Install **SilverStripe Language Tools** from the VS Code Marketplace, **or**
 2. Download the `.vsix` package and run:
    ```
    code --install-extension silverstripe-language-tools-*.vsix
    ```
-
----
-
-## Usage
-
-### Format a `.ss` file
-
-Open any `.ss` file and use **Format Document** (`Shift+Alt+F` / `⇧⌥F`).
-
-### Format an `.html` file with SilverStripe syntax
-
-1. Open the HTML file.
-2. Command Palette (`Ctrl+Shift+P` / `⌘⇧P`).
-3. Run **SilverStripe: Format as SilverStripe/HTML Template**.
-
-### Enable PHP indexing (Go to Definition)
-
-On the first `.ss` file you open in a SilverStripe project the extension
-prompts to enable indexing.  You can also flip
-`silverstripe.index.enabled` directly in settings, or run
-**SilverStripe: Re-index SilverStripe Project** from the palette.
 
 ---
 
@@ -307,11 +162,36 @@ prompts to enable indexing.  You can also flip
 | Command ID                    | Title                                              | Description                                                                 |
 | ----------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
 | `silverstripe.forceFormat`    | SilverStripe: Format as SilverStripe/HTML Template | One-shot format of the active `.html` file using the SilverStripe pipeline. |
-| `silverstripe.reindexProject` | SilverStripe: Re-index SilverStripe Project        | Sends a `silverstripe/reindex` request to the server.                       |
+| `silverstripe.reindexProject` | SilverStripe: Re-index SilverStripe Project        | Rebuilds the index from scratch. Rarely needed, since it updates itself. |
 
 ---
 
 ## Extension Settings
+
+### Sharing settings with a project
+
+An `ssconfig.json` at the project's root sets the diagnostic levels and
+formatting for everyone who works on it.  The names are the same as in VS Code,
+without `silverstripe.`:
+
+```jsonc
+{
+  // Comments are fine: the file is read as JSON5.
+  "diagnostics": {
+    "unresolvedIncludes": "error",
+    "htmlComments": "off"
+  },
+  "format": {
+    "indentSize": 2,
+    "wrapAttributes": "force-aligned"
+  }
+}
+```
+
+It takes precedence over VS Code's settings without changing them, and anything
+it leaves out comes from them.  A template uses the nearest `ssconfig.json` (or
+`ssconfig.json5`) above it in the workspace.  The other settings are personal, so
+they can only be set in VS Code.
 
 ### Formatter
 
@@ -332,14 +212,32 @@ prompts to enable indexing.  You can also flip
 | `silverstripe.autoClose.htmlTags`         | `string` | `"inherit"` | `enabled`, `disabled`, `inherit` | Auto-close HTML tags on `>`.  `inherit` delegates to VS Code's `html.autoClosingTags`.   |
 | `silverstripe.autoClose.silverstripeTags` | `string` | `"inherit"` | `enabled`, `disabled`, `inherit` | Auto-close SS block tags on `%>`.  `inherit` delegates to the resolved `htmlTags` value. |
 
+### Tag renaming
+
+| Setting | Type | Default | Description |
+| ------- | ---- | ------- | ----------- |
+| `silverstripe.autoRename.htmlTags` | `boolean` | `true` | Change HTML opening and closing tags together.  Uses VS Code's `editor.linkedEditing`, which the extension turns on for templates. |
+
+### Diagnostics
+
+| Setting | Default |
+| ------- | ------- |
+| `silverstripe.diagnostics.unclosedBlocks` | `"error"` |
+| `silverstripe.diagnostics.missingDollar` | `"warning"` |
+| `silverstripe.diagnostics.unresolvedIncludes` | `"warning"` |
+| `silverstripe.diagnostics.backslashes` | `"warning"` |
+| `silverstripe.diagnostics.htmlComments` | `"hint"` |
+
+Allowed values are `off`, `hint`, `information`, `warning` and `error`.
+
 ### PHP Indexer
 
-| Setting                             | Type              | Default                                               | Description                                                            |
-| ----------------------------------- | ----------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- |
-| `silverstripe.index.enabled`        | `boolean \| null` | `null`                                                | Enable PHP indexing.  `null` = one-time prompt pending.                |
-| `silverstripe.index.includeVendor`  | `boolean`         | `false`                                               | Also index PHP files inside `vendor/`.                                 |
-| `silverstripe.index.exclude`        | `string[]`        | `["**/node_modules/**", "**/cache/**", "**/.git/**"]` | Glob patterns to exclude.                                              |
-| `silverstripe.index.includeFolders` | `string[]`        | `[]`                                                  | When non-empty, **only** these workspace-relative folders are indexed. |
+| Setting                             | Type       | Default                                               | Description                                                                                       |
+| ----------------------------------- | ---------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `silverstripe.index.enabled`        | `boolean \| null` | `null`                                         | Index PHP classes.  `null` asks once per project.  Templates are always indexed.                  |
+| `silverstripe.index.includeVendor`  | `boolean`  | `false`                                               | Index all of `vendor/` up front.  Rarely needed: classes you use are loaded from there on demand. |
+| `silverstripe.index.exclude`        | `string[]` | `["**/node_modules/**", "**/cache/**", "**/.git/**"]` | Glob patterns to skip.                                                                            |
+| `silverstripe.index.includeFolders` | `string[]` | `[]`                                                  | When not empty, only PHP in these workspace-relative folders is indexed.                          |
 
 ### LSP tracing
 
@@ -349,76 +247,58 @@ prompts to enable indexing.  You can also flip
 
 ---
 
-## Developing
+## Known limitations
 
-### Prerequisites
-
-- Node.js ≥ 20
-- npm ≥ 10
-
-### Layout
-
-```
-src/client/        VS Code extension
-src/server/        Language server
-src/shared/        Types + constants shared by both halves
-test/server/       Mocha pure-logic suite (no VS Code, no LSP)
-test/integration/  Spawn the server as a child process, drive via JSON-RPC
-test/client/       @vscode/test-electron — boots a real VS Code instance
-```
-
-### Scripts
-
-| Command                    | Effect                                                                           |
-| -------------------------- | -------------------------------------------------------------------------------- |
-| `npm run check-types`      | TypeScript type-check for both client and server projects.                       |
-| `npm run compile`          | check-types + build both `dist/client/extension.js` and `dist/server/server.js`. |
-| `npm run watch`            | esbuild + tsc in watch mode for live development.                                |
-| `npm run test:server`      | 97 pure-logic unit tests, < 100 ms.                                              |
-| `npm run test:integration` | 9 LSP-wire integration tests (spawns the compiled server).                       |
-| `npm run test:client`      | 6 extension-host tests via `@vscode/test-electron`.                              |
-| `npm test`                 | All three suites in sequence.                                                    |
-| `npm run package`          | Production build with minification.                                              |
-| `npm run package:vsix`     | Produce a `.vsix` for marketplace upload.                                        |
-
-### Debugging
-
-Press **F5** ("Run Extension") to launch an Extension Development Host
-with the LSP wired up.  Server-side logs and LSP trace messages appear in
-**Output → SilverStripe Language Tools**.  Set
-`silverstripe.trace.server` to `verbose` to see every JSON-RPC frame.
-
-To attach a debugger to the LSP server itself, the client launches it
-with `--inspect=6009` when running in debug — attach VS Code's Node
-debugger to that port.
-
-### Testing the bug regressions specifically
-
-```sh
-# Both bugs at unit level
-npx mocha out-test/test/server/diagnostics/unclosedBlock.test.js
-npx mocha out-test/test/server/formatter/ssFormatter.test.js
-
-# Both bugs at LSP-wire level
-npx mocha out-test/test/integration/suite/diagnostics.lsp.test.js
-npx mocha out-test/test/integration/suite/formatting.lsp.test.js
-```
+1. **Some links only exist at runtime.**  Template names built from variables,
+   and members added through `__get` or `customise()` without an annotation,
+   can't be found.  Use `@used-by` and `@var`, or add `@property` / `@method` to the class.
+2. **Types come from declarations.**  A method with no return type and no
+   `@return` offers nothing after its `.`.
+3. **`jsconfig.json` does not apply inside `<script>`.**  Scripts know their own
+   variables and the browser's APIs, but not the rest of your project.
+4. **`.html` files stay with VS Code's HTML support**, apart from the format
+   command.
 
 ---
 
-## Known Limitations
+## Developing
 
-1. **JavaScript completion inside `<script>` is keyword-only.**  Upgrading
-   to a full TypeScript Language Service is a documented one-file swap
-   in `features/embedded/jsMode.ts`.
-2. **Inline SS tags inside HTML attribute values are not re-indented.**
-3. **Deeply nested parentheses in method arguments may not tokenise correctly.**
-   `$Var.Method("text with (nested) parens")` — the variable regex stops
-   at the first `)`.
-4. **`.html` files remain under the built-in HTML language server.**  Only
-   the opt-in formatting command is available on `.html`.
-5. **Grammar injections into embedded CSS/JS are not implemented.**  SS
-   variables inside `<style>` or `<script>` blocks are not highlighted.
+The extension is a thin VS Code client (`src/client/`) that starts a language
+server (`src/server/`).  They share only `src/shared/`.  The server never uses
+the VS Code API, so nearly everything can be tested without an editor.
+
+```
+src/server/
+  server.ts               every LSP request, connected to its feature
+  context.ts              connection, open documents, settings, project
+  util/ssTags.ts          finds tags and pairs blocks; used by most features
+  features/
+    indexer/              PHP and template indexes, kept current by project.ts
+    template/             "what is $Foo here?"
+    silverstripe/         completion, hover, definition, parameter hints
+    embedded/             HTML, CSS and JS inside templates
+    diagnostics/          one file per rule in rules/
+    formatter/            js-beautify plus the SilverStripe passes
+    autoClose/
+```
+
+Needs Node.js 20 or later.  Press **F5** to try your changes in a second VS Code
+window.  Logs are in **Output → SilverStripe Language Tools**.
+
+| Command                    | Effect                                                    |
+| -------------------------- | --------------------------------------------------------- |
+| `npm run compile`          | Type-check and build.                                     |
+| `npm run watch`            | Rebuild and type-check as you edit.                       |
+| `npm run lint`             | Lint with oxlint.                                         |
+| `npm run test:server`      | Fast unit tests, including a small fixture site.          |
+| `npm run test:integration` | Drives the built server over LSP.  Run `compile` first.   |
+| `npm run test:client`      | Runs the extension in a real VS Code.  Run `compile` first. |
+| `npm test`                 | All three.                                                |
+| `npm run package:vsix`     | Build an installable `.vsix`.                             |
+
+**To add a diagnostic**, create a rule in
+`src/server/features/diagnostics/rules/`, add it to `rules/index.ts`, and test it
+in `test/server/diagnostics/`.
 
 ---
 

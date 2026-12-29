@@ -6,7 +6,6 @@ import * as assert from 'assert';
 import {
   buildVirtualDocumentContent,
   getLanguageModeAtOffset,
-  getSilverStripeBlockPrefix,
 } from '../../../src/server/util/embeddedRegions';
 
 describe('embeddedRegions', () => {
@@ -57,17 +56,6 @@ describe('embeddedRegions', () => {
       const out = buildVirtualDocumentContent(src, 'javascript');
       assert.strictEqual(out.length, src.length);
       assert.ok(out.includes('var a;'));
-    });
-  });
-
-  describe('getSilverStripeBlockPrefix()', () => {
-    it('returns the partial block content', () => {
-      const src = '<% if $Co';
-      assert.strictEqual(getSilverStripeBlockPrefix(src, src.length), '<% if $Co');
-    });
-
-    it('returns undefined outside SS block', () => {
-      assert.strictEqual(getSilverStripeBlockPrefix('<p>x', 3), undefined);
     });
   });
 });

@@ -5,15 +5,7 @@
  * server's connection.  The client's `vscode-languageclient` instance
  * surfaces these in the SilverStripe output channel automatically.
  *
- * Log levels mirror VS Code's LogOutputChannel:
- *
- *   DEBUG → high-frequency per-operation traces (timing, paths, modes)
- *   INFO  → lifecycle (init, indexing start/end, settings change)
- *   WARN  → recoverable issues (parse failure for one file, missing
- *           workspace folder, …)
- *   ERROR → handler throws and embedded-service init failures
- *
- * The connection is wired in `connection.ts`.  When `setLoggerConnection`
+ * The connection is set in `server.ts`.  When `setLoggerConnection`
  * has not been called (e.g. inside a unit test) all output falls back to
  * `console.*` so tests still see what happened.
  */
@@ -39,27 +31,11 @@ function format(message: string, context?: LogContext): string {
   }
 }
 
-export function logDebug(message: string, context?: LogContext): void {
-  if (connection) {
-    connection.console.log(`[debug] ${format(message, context)}`);
-  } else {
-    console.debug(`[silverstripe-lsp][debug] ${format(message, context)}`);
-  }
-}
-
 export function logInfo(message: string, context?: LogContext): void {
   if (connection) {
     connection.console.info(format(message, context));
   } else {
     console.info(`[silverstripe-lsp] ${format(message, context)}`);
-  }
-}
-
-export function logWarn(message: string, context?: LogContext): void {
-  if (connection) {
-    connection.console.warn(format(message, context));
-  } else {
-    console.warn(`[silverstripe-lsp][warn] ${format(message, context)}`);
   }
 }
 

@@ -10,24 +10,19 @@
  * tests and other front-ends can exercise the logic without a live editor.
  */
 
-import { VOID_ELEMENTS } from '../../../shared/constants';
-import { getLanguageModeAtOffset } from '../../util/embeddedRegions';
-import { positionAt } from '../../util/offset';
+import type { Node } from 'vscode-html-languageservice';
+import { TextDocument } from 'vscode-languageserver-textdocument';
 
-const SILVERSTRIPE_BLOCK_CLOSERS: Record<string, string> = {
-  if: 'end_if',
-  with: 'end_with',
-  loop: 'end_loop',
-  cached: 'end_cached',
-  uncached: 'end_uncached',
-};
+import { VOID_ELEMENTS } from '../../../shared/constants';
+import { maskSilverStripe } from '../../util/embeddedRegions';
+import { positionAt } from '../../util/offset';
+import { parseHtml } from '../embedded/htmlMode';
+import { blockNames, blockRole, matchBlocks, scanTags } from '../../util/ssTags';
 
 export interface AutoCloseSettings {
   html: boolean;
   silverstripe: boolean;
 }
-
-export type AutoCloseSettingMode = 'enabled' | 'disabled' | 'inherit';
 
 const DEFAULT_AUTO_CLOSE_SETTINGS: AutoCloseSettings = {
   html: true,
@@ -47,129 +42,51 @@ export function getAutoCloseInsertion(
   offset: number,
   settings: AutoCloseSettings = DEFAULT_AUTO_CLOSE_SETTINGS
 ): AutoCloseResult | undefined {
-  const silverstripeKeyword = getTrailingSilverStripeOpener(source, offset);
-  if (silverstripeKeyword) {
-    if (!settings.silverstripe) {
+  const tags = scanTags(source);
+  const trigger = tags.find((tag) => tag.end === offset);
+  if (trigger) {
+    if (!settings.silverstripe || blockRole(trigger.keyword, blockNames(tags)) !== 'open') {
       return undefined;
     }
-
-    const closer = SILVERSTRIPE_BLOCK_CLOSERS[silverstripeKeyword];
-    if (!closer || hasExistingSilverStripeCloser(source, offset, closer)) {
-      return undefined;
-    }
-
-    return {
-      kind: 'silverstripe',
-      snippet: `$0<% ${closer} %>`,
-      position: positionAt(source, offset),
-    };
+    // Insert only when the template is short a closer, so that re-typing the
+    // `%>` of a block that is already closed doesn't add a second one.
+    const needsCloser = matchBlocks(source, tags).unclosed.some(
+      (tag) => tag.keyword === trigger.keyword
+    );
+    return needsCloser
+      ? {
+          kind: 'silverstripe',
+          snippet: `$0<% end_${trigger.keyword} %>`,
+          position: positionAt(source, offset),
+        }
+      : undefined;
   }
 
-  const mode = getLanguageModeAtOffset(source, offset);
-  if (mode !== 'html' || !settings.html) {
-    return undefined;
-  }
+  const name = settings.html ? unclosedElementAt(source, offset) : undefined;
+  return name
+    ? { kind: 'html', snippet: `$0</${name}>`, position: positionAt(source, offset) }
+    : undefined;
+}
 
-  const htmlTagName = getTrailingHtmlTagName(source, offset);
+/** Name of the element whose start tag ends at `offset`, if it needs a closer. */
+function unclosedElementAt(source: string, offset: number): string | undefined {
+  const html = TextDocument.create('', 'html', 0, maskSilverStripe(source));
+  const element = parseHtml(html).findNodeBefore(offset);
+  const name = element.tag;
   if (
-    !htmlTagName ||
-    VOID_ELEMENTS.has(htmlTagName) ||
-    hasExistingHtmlCloser(source, offset, htmlTagName)
+    !name ||
+    element.startTagEnd !== offset ||
+    source[offset - 2] === '/' ||
+    VOID_ELEMENTS.has(name.toLowerCase())
   ) {
     return undefined;
   }
-
-  return {
-    kind: 'html',
-    snippet: `$0</${htmlTagName}>`,
-    position: positionAt(source, offset),
-  };
-}
-
-export function resolveAutoCloseSetting(
-  mode: AutoCloseSettingMode | undefined,
-  parentValue: boolean
-): boolean {
-  switch (mode) {
-    case 'enabled':
-      return true;
-    case 'disabled':
-      return false;
-    case 'inherit':
-    case undefined:
-      return parentValue;
+  // A new `<div>` inside a complete one takes the outer `</div>`, which leaves
+  // the outer element without a closer.
+  for (let node: Node | undefined = element; node; node = node.parent) {
+    if (node.tag?.toLowerCase() === name.toLowerCase() && node.endTagStart === undefined) {
+      return name;
+    }
   }
-}
-
-export function isSelectionAtInsertion(
-  currentOffset: number,
-  insertionStartOffset: number,
-  insertionEndOffset: number
-): boolean {
-  return (
-    currentOffset >= insertionStartOffset && currentOffset <= insertionEndOffset
-  );
-}
-
-function getTrailingHtmlTagName(
-  source: string,
-  offset: number
-): string | undefined {
-  const prefix = source.slice(0, offset);
-  const lastLt = prefix.lastIndexOf('<');
-  if (lastLt === -1) {
-    return undefined;
-  }
-  const candidate = prefix.slice(lastLt);
-  if (
-    candidate.startsWith('</') ||
-    candidate.startsWith('<!--') ||
-    candidate.startsWith('<!') ||
-    candidate.startsWith('<?')
-  ) {
-    return undefined;
-  }
-  const match = /^<([A-Za-z][\w:-]*)(?:"[^"]*"|'[^']*'|[^"'<>])*?>$/.exec(
-    candidate
-  );
-  if (!match || /\/\s*>$/.test(candidate)) {
-    return undefined;
-  }
-  return match[1].toLowerCase();
-}
-
-function getTrailingSilverStripeOpener(
-  source: string,
-  offset: number
-): keyof typeof SILVERSTRIPE_BLOCK_CLOSERS | undefined {
-  const prefix = source.slice(0, offset);
-  const lastOpen = prefix.lastIndexOf('<%');
-  if (lastOpen === -1) {
-    return undefined;
-  }
-  const candidate = prefix.slice(lastOpen);
-  const match = /^<%\s*(if|with|loop|cached|uncached)\b[\s\S]*%>$/.exec(candidate);
-  return match?.[1] as keyof typeof SILVERSTRIPE_BLOCK_CLOSERS | undefined;
-}
-
-function hasExistingHtmlCloser(
-  source: string,
-  offset: number,
-  tagName: string
-): boolean {
-  const suffix = source.slice(offset);
-  return new RegExp(`^\\s*</${escapeRegex(tagName)}\\s*>`, 'i').test(suffix);
-}
-
-function hasExistingSilverStripeCloser(
-  source: string,
-  offset: number,
-  closer: string
-): boolean {
-  const suffix = source.slice(offset);
-  return new RegExp(`^\\s*<%\\s*${escapeRegex(closer)}\\b[^%]*%>`).test(suffix);
-}
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return undefined;
 }

@@ -3,7 +3,8 @@
  *
  * Builds quick-fix `CodeAction`s for SilverStripe diagnostics.
  *
- *  - SS_W001 (missing $) → "Add `$` prefix"
+ *  - SS_W001 (missing $) → "Add `$` prefix" (this + all)
+ *  - SS_W003 (backslash) → "Escape backslashes" (this + all)
  *  - SS_H001 (HTML comment) → "Replace with `<%-- … --%>`" (this + all)
  *  - Any SS diagnostic    → "Add `silverstripe-ignore` directive" variants
  */
@@ -18,7 +19,9 @@ import {
 } from 'vscode-languageserver/node';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 
-import { CODE_MISSING_DOLLAR } from './rules/missingDollarRule';
+import { CODE_BACKSLASH, detectBackslashes } from './rules/backslashRule';
+import { buildIgnoreMapForDocument } from './rules/ignoreDirectives';
+import { CODE_MISSING_DOLLAR, detectBareVariables } from './rules/missingDollarRule';
 import {
   CODE_HTML_COMMENT,
   detectHtmlComments,
@@ -31,6 +34,8 @@ export function buildCodeActions(
 ): CodeAction[] {
   const actions: CodeAction[] = [];
   const seenHtmlAll = { added: false };
+  let seenDollarAll = false;
+  let seenBackslashAll = false;
   const allDiags: Diagnostic[] = params.context.diagnostics.filter(
     (d) => d.source === DIAGNOSTIC_SOURCE
   );
@@ -38,6 +43,15 @@ export function buildCodeActions(
   for (const diag of allDiags) {
     if (diag.code === CODE_MISSING_DOLLAR) {
       actions.push(addDollarPrefix(document, diag));
+      const all = seenDollarAll ? null : addDollarPrefixAll(document, diag);
+      if (all) {
+        actions.push(all);
+        seenDollarAll = true;
+      }
+    }
+    if (diag.code === CODE_BACKSLASH) {
+      actions.push(...escapeBackslashes(document, diag, !seenBackslashAll));
+      seenBackslashAll = true;
     }
     if (diag.code === CODE_HTML_COMMENT) {
       actions.push(replaceHtmlCommentSingle(document, diag));
@@ -80,6 +94,54 @@ function addDollarPrefix(document: TextDocument, diag: Diagnostic): CodeAction {
   };
 }
 
+/** Offered only when there is more than one; suppressed lines stay as they are. */
+function addDollarPrefixAll(document: TextDocument, diag: Diagnostic): CodeAction | null {
+  const source = document.getText();
+  const issues = detectBareVariables(source, buildIgnoreMapForDocument(source, document));
+  if (issues.length < 2) {
+    return null;
+  }
+  const edits: TextEdit[] = issues.map(({ offset }) => {
+    const position = document.positionAt(offset);
+    return { range: { start: position, end: position }, newText: '$' };
+  });
+  return {
+    title: 'Add "$" prefix: all instances in file',
+    kind: CodeActionKind.QuickFix,
+    diagnostics: [diag],
+    edit: { changes: { [document.uri]: edits } },
+  };
+}
+
+function escapeBackslashes(document: TextDocument, diag: Diagnostic, offerAll: boolean): CodeAction[] {
+  const source = document.getText();
+  const issues = detectBackslashes(source, buildIgnoreMapForDocument(source, document));
+  const start = document.offsetAt(diag.range.start);
+  const fix = (title: string, offsets: number[]): CodeAction => ({
+    title,
+    kind: CodeActionKind.QuickFix,
+    diagnostics: [diag],
+    edit: {
+      changes: {
+        [document.uri]: offsets.map((offset) => {
+          const position = document.positionAt(offset);
+          return { range: { start: position, end: position }, newText: '\\' };
+        }),
+      },
+    },
+  });
+
+  const actions: CodeAction[] = [];
+  const issue = issues.find((i) => i.start === start);
+  if (issue) {
+    actions.push({ ...fix('Escape backslashes: this instance', issue.offsets), isPreferred: true });
+  }
+  if (offerAll && issues.length > 1) {
+    actions.push(fix('Escape backslashes: all instances in file', issues.flatMap((i) => i.offsets)));
+  }
+  return actions;
+}
+
 function replaceHtmlCommentSingle(
   document: TextDocument,
   diag: Diagnostic
@@ -103,7 +165,7 @@ function replaceHtmlCommentsAll(
   diag: Diagnostic
 ): CodeAction | null {
   const source = document.getText();
-  const issues = detectHtmlComments(source);
+  const issues = detectHtmlComments(source, buildIgnoreMapForDocument(source, document));
   if (issues.length === 0) {
     return null;
   }
@@ -185,6 +247,10 @@ function wrapWithDisableEnable(
   const endLine = params.range.end.line;
   const indent = getLineIndent(document, startLine);
 
+  // A last line without a line break needs one before the closing comment.
+  const enable = `${indent}<%-- silverstripe-ignore enable --%>\n`;
+  const isLastLine = endLine + 1 >= document.lineCount;
+
   const edits: TextEdit[] = [
     {
       range: { start: { line: startLine, character: 0 }, end: { line: startLine, character: 0 } },
@@ -192,7 +258,7 @@ function wrapWithDisableEnable(
     },
     {
       range: { start: { line: endLine + 1, character: 0 }, end: { line: endLine + 1, character: 0 } },
-      newText: `${indent}<%-- silverstripe-ignore enable --%>\n`,
+      newText: isLastLine ? `\n${enable}` : enable,
     },
   ];
 
@@ -211,14 +277,11 @@ function getLineIndent(document: TextDocument, lineNum: number): string {
     start: { line: lineNum, character: 0 },
     end: { line: lineNum + 1, character: 0 },
   });
-  const match = /^(\s*)/.exec(text);
-  return match ? match[1] : '';
+  return /^[ \t]*/.exec(text)![0];
 }
 
-function toTemplateComment(commentText: string): string {
-  const converted = commentText.replace(/^<!--/, '<%--').replace(/-->$/, '--%>');
-  if (converted !== commentText) {
-    return converted;
-  }
-  return commentText.replace('<!--', '<%--').replace('-->', '--%>');
+/** Template comments can't be nested, so any inside lose their own markers. */
+function toTemplateComment(comment: string): string {
+  const text = comment.slice('<!--'.length, -'-->'.length).replace(/<%--|--%>/g, '');
+  return `<%--${text}--%>`;
 }

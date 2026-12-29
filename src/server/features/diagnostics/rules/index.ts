@@ -8,7 +8,7 @@
  * the runner in `runDiagnostics.ts` catches throws defensively, but
  * a rule that lobs exceptions just produces nothing while logging.
  *
- * Adding a new rule (this is the only file that changes for new rules):
+ * Adding a new rule (this is the only source file that changes for new rules):
  *
  *   1. Create `myRule.ts` in this directory.  Define a public diagnostic
  *      code constant (e.g. `CODE_MY_RULE = 'SS_E002'`) and a pure
@@ -19,19 +19,22 @@
  *      Order is meaningful only when a later rule reads upstream
  *      structural assumptions; otherwise every rule is independent.
  *
- *   3. Add `test/server/diagnostics/myRule.test.ts` exercising the
+ *   3. Add its `setting` to `package.json` and `schemas/ssconfig.schema.json`;
+ *      a test checks that both list every rule.
+ *
+ *   4. Add `test/server/diagnostics/myRule.test.ts` exercising the
  *      pure detector.  No additional plumbing required.
  *
  * The rules currently ship are:
  *
- *   • {@link unclosedBlockRule}    — SS_E001, unclosed/orphan blocks
- *                                    (incl. the v2 Bug A fix for
- *                                    `<% end_uncached %>`).
+ *   • {@link unclosedBlockRule}    — SS_E001, unclosed/orphan blocks.
  *   • {@link missingDollarRule}    — SS_W001, missing `$` prefix.
  *   • {@link unresolvedIncludeRule}— SS_W002, unresolved `<% include … %>`.
+ *   • {@link backslashRule}        — SS_W003, backslash that will be removed.
  *   • {@link htmlCommentRule}      — SS_H001, HTML comment hint.
  */
 
+import { backslashRule } from './backslashRule';
 import { missingDollarRule } from './missingDollarRule';
 import { unclosedBlockRule } from './unclosedBlockRule';
 import { unresolvedIncludeRule } from './unresolvedIncludeRule';
@@ -42,5 +45,6 @@ export const DIAGNOSTIC_RULES: ReadonlyArray<DiagnosticRule> = [
   unclosedBlockRule,
   missingDollarRule,
   unresolvedIncludeRule,
+  backslashRule,
   htmlCommentRule,
 ];

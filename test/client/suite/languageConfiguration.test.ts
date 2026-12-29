@@ -36,6 +36,10 @@ describe('language-configuration.json', () => {
     assert.deepStrictEqual(comments.blockComment, ['<%--', '--%>']);
   });
 
+  it('has no folding markers, which VS Code prints as minimap headings', () => {
+    assert.strictEqual(config.folding, undefined);
+  });
+
   it('contains indent rules', () => {
     assert.ok(config.indentationRules, 'expected `indentationRules`');
   });

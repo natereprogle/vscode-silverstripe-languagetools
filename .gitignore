@@ -1,4 +1,6 @@
 out/
+out-test/
+out-test-client/
 dist/
 node_modules/
 .vscode-test/
