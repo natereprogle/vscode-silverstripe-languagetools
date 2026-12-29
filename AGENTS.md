@@ -130,6 +130,8 @@ src/
     extension.ts                       activate(): boots LSP, wires commands
     lspClient.ts                       client configuration and file watchers
     commands.ts                        forceFormat, reindexProject
+    includes.ts                        prompts for Extract to include; shows references
+    templateMap.ts                     the Template Map view
     embeddedScript.ts                  asks VS Code's JavaScript support inside <script>
     autoCloseBridge.ts                 `>` keystroke -> silverstripe/autoCloseTag
     indexPrompt.ts                     asks whether to index a project
@@ -152,11 +154,17 @@ src/
         phpParser.ts                   one PHP file -> classes and members (pure)
         phpIndex.ts                    all classes; loads vendor classes lazily
         templateIndex.ts               all templates and who includes whom
+        translationIndex.ts            strings in lang/*.yml
+        usageIndex.ts                  where templates use each PHP member
       template/
         templateModel.ts               which class and scope applies at an offset
         lookup.ts                      parses $Foo.Bar(1).Baz
-        {annotations,builtins}.ts
+        bareNames.ts                   variables written without a `$`
+        scopedLookups.ts               every variable with the scopes it is read in
+        {annotations,builtins,memberNames,translate}.ts
       silverstripe/{keywords,completion,hover,definition,signatureHelp}.ts
+      silverstripe/{inlayHints,codeLens,references,symbols,templateMap}.ts
+      refactor/                        Extract to include, create a missing include
       embedded/{modeService,linkedTags,htmlMode,cssMode,jsMode}.ts
       folding/folding.ts               what can be collapsed
       autoClose/decideAutoClose.ts     insert what closer, if any
@@ -266,6 +274,18 @@ Diagnostics run when a document opens or changes, and again for every open
 document when the index changes.  If nothing appears, check that the document's
 `languageId` is `silverstripe`.
 
+### "What can an include see?"
+
+The current item, and loop variables such as `$Pos`.  Not `$Up`, `$Top`, or the
+arguments given to the template around it (`SSViewer_DataPresenter` starts each
+include with only its own).  `TemplateModel.inferScope` and `extractInclude.ts`
+both depend on this.
+
+### "My rule reports things that are fine"
+
+A rule that says something is *missing* must first know everything it could come
+from.  Check `Scope.partial` and `PhpIndex.isFullyKnown`, and stay quiet if in doubt.
+
 ### "The PHP indexer doesn't find my files"
 
 All PHP in the workspace is indexed except `vendor/`, whose classes are loaded
@@ -333,7 +353,7 @@ When working on this codebase, follow this order:
 - Don't move the bug-fix sites (`unclosedBlockRule.ts` and
   `ssFormatter.ts`).  Their locations are referenced from the regression tests.
 - Don't change the diagnostic codes (`SS_E001`, `SS_W001`, `SS_W002`,
-  `SS_W003`, `SS_H001`).  External tooling and the user's existing
+  `SS_W003`, `SS_W004`, `SS_W005`, `SS_H001`, `SS_H002`, `SS_H003`).  External tooling and the user's existing
   `silverstripe-ignore` directives reference them by name.
 - Don't *remove* `node_modules/` from `.vscodeignore` unless you also
   externalise a runtime dependency from `esbuild.js`.  As of v2 the

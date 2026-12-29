@@ -6,6 +6,39 @@ this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [3.1.0] - 2026-12-29
+
+### Added
+
+- **Inline types** in `<% loop %>`, `<% with %>`, `<% if %>` and `<% else_if %>`,
+  and optionally after printed variables.
+- **Links between PHP and templates.**  Templates show what renders and includes
+  them, and PHP classes and members show which templates use them.
+- **Find All References** for variables, includes and PHP members.
+- **Template map** in the Explorer, including templates that may be unused.
+- **Extract to include**, which passes what an include can't reach by itself.
+  Folders, naming, arguments and more are set with `silverstripe.extractInclude.*`,
+  or for the whole project in `ssconfig.json`.
+- **Outline, breadcrumbs, and templates in Go to Symbol in Workspace.**
+- **Translations**: completion, hover and Go to Definition for `<%t %>`.
+- `SS_H002` reports names the class does not have, with a suggestion.
+- `SS_H003` reports relations read inside a loop, which run a query for each item.
+- `SS_W004` reports text fields printed without the right escaping.
+- `SS_W005` reports translations with no text to show.
+- A quick fix that creates a missing include (`SS_W002`).
+- Completion for `<%t`, `require themedCSS`, `require themedJavascript` and
+  `base_tag`.
+
+### Fixed
+
+- **Arguments no longer leak into nested includes.**  If `Page` passes `Heading` to
+  `PersonBox`, and that includes `Card`, `$Heading` is not available in `Card`
+  unless it is passed again.  Completion used to offer it.
+- Templates with a hyphen in their name are linked to the PHP that renders them.
+- A template rendered by a page's controller also offers the page's members.
+- Hover and Go to Definition work on every name without a `$` in a condition, not
+  only the first.
+
 ## [3.0.0] - 2026-12-29
 
 ### Highlights

@@ -39,6 +39,11 @@ export const GLOBAL_VARIABLES: readonly BuiltinVariable[] = [
   { name: 'themedResourceURL', detail: 'URL of a resource in the active theme' },
 ];
 
+/** Other names for the above, and globals from core modules; known but not offered. */
+export const UNLISTED_GLOBALS = [
+  'is_ajax', 'get_locale', 'getSecurityID', 'CurrentReadingMode', 'adminURL', 'Layout', 'ThemeDir', 'Iterator',
+];
+
 /** Scope navigation. */
 export const SCOPE_VARIABLES: readonly BuiltinVariable[] = [
   { name: 'Me', detail: 'The current object' },

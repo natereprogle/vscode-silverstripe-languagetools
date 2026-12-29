@@ -10,16 +10,27 @@ import type { PhpMember } from '../indexer/phpParser';
 import type { Project } from '../indexer/project';
 import { describeTemplate } from '../indexer/templateIndex';
 import { lookupAt } from '../template/lookup';
+import { translateTagAt } from '../template/translate';
 
 export function findDefinitions(
   source: string,
   offset: number,
   filePath: string,
-  { model, php, templates }: Pick<Project, 'model' | 'php' | 'templates'>
+  { model, php, templates, translations }: Pick<Project, 'model' | 'php' | 'templates' | 'translations'>,
+  locale = 'en'
 ): Location[] {
   const included = includeNameAt(source, offset);
   if (included) {
     return templates.findIncludes(included).map((t) => location(t.filePath));
+  }
+
+  const translated = translateTagAt(source, offset);
+  if (translated) {
+    const found = translations.find(translated.key, locale);
+    // The chosen language is enough; the others would only be in the way.
+    return found
+      .filter((t) => t.locale === found[0].locale)
+      .map((t) => location(t.filePath, t.line, t.character));
   }
 
   const lookup = lookupAt(source, offset);

@@ -6,8 +6,8 @@
  * project's `ssconfig.json`.  A value that isn't valid is skipped, leaving the
  * one below it.
  *
- * `ssconfig.json` only sets what a project should agree on: diagnostics and
- * formatting.  How the editor behaves while typing, and what is indexed, are up
+ * `ssconfig.json` only sets what a project should agree on: diagnostics,
+ * formatting, and where new includes go.  How the editor behaves while typing, and what is indexed, are up
  * to each person.
  *
  * The editor's settings are cached until they change.  The names and defaults
@@ -47,6 +47,30 @@ export interface IndexerSettings {
   includeVendor: boolean;
   exclude: string[];
   includeFolders: string[];
+  /** Language shown for translations, and the only one read from packages. */
+  locale: string;
+}
+
+const ASK_FOR_DIRECTORY = ['whenSeveral', 'always', 'never'] as const;
+const NAMING = ['asTyped', 'PascalCase', 'camelCase', 'snake_case'] as const;
+const NAME_SEPARATORS = ['/', '\\'] as const;
+const PASS_ARGUMENTS = ['needed', 'all'] as const;
+const OPEN_AFTER = ['beside', 'active', 'no'] as const;
+
+export interface ExtractIncludeSettings {
+  enabled: boolean;
+  /** Where new includes go, with `${templateRoot}` and similar placeholders. */
+  directories: string[];
+  askForDirectory: (typeof ASK_FOR_DIRECTORY)[number];
+  naming: (typeof NAMING)[number];
+  /** Must contain `${name}`. */
+  namePattern: string;
+  nameSeparator: (typeof NAME_SEPARATORS)[number];
+  passArguments: (typeof PASS_ARGUMENTS)[number];
+  documentArguments: boolean;
+  /** Put at the top of every new include. */
+  header: string;
+  openAfter: (typeof OPEN_AFTER)[number];
 }
 
 const LEVELS = ['off', 'hint', 'information', 'warning', 'error'] as const;
@@ -63,6 +87,9 @@ export interface SilverStripeSettings {
   format: FormatSettings;
   autoClose: { htmlTags: AutoCloseMode; silverstripeTags: AutoCloseMode };
   autoRename: { htmlTags: boolean };
+  extractInclude: ExtractIncludeSettings;
+  inlayHints: { loops: boolean; conditions: boolean; variables: boolean };
+  codeLens: { templates: boolean; php: boolean };
   index: IndexerSettings;
 }
 
@@ -85,11 +112,26 @@ export const DEFAULTS: SilverStripeSettings = {
   },
   autoClose: { htmlTags: 'inherit', silverstripeTags: 'inherit' },
   autoRename: { htmlTags: true },
+  extractInclude: {
+    enabled: true,
+    directories: ['${templateRoot}/${namespace}/Includes'],
+    askForDirectory: 'whenSeveral',
+    naming: 'asTyped',
+    namePattern: '${name}',
+    nameSeparator: '/',
+    passArguments: 'needed',
+    documentArguments: false,
+    header: '',
+    openAfter: 'beside',
+  },
+  inlayHints: { loops: true, conditions: true, variables: false },
+  codeLens: { templates: true, php: true },
   index: {
     enabled: null,
     includeVendor: false,
     exclude: ['**/node_modules/**', '**/cache/**', '**/.git/**'],
     includeFolders: [],
+    locale: 'en',
   },
 };
 
@@ -114,8 +156,10 @@ export class SettingsService {
     if (!uri) {
       return own;
     }
-    const { diagnostics, format } = asObject(this.projectConfig.forFile(URI.parse(uri).fsPath));
-    return applySettings(own, { diagnostics, format });
+    const { diagnostics, format, extractInclude } = asObject(
+      this.projectConfig.forFile(URI.parse(uri).fsPath)
+    );
+    return applySettings(own, { diagnostics, format, extractInclude });
   }
 
   /** Which tags to close, with every `inherit` resolved. */
@@ -164,7 +208,8 @@ function resolveMode(mode: AutoCloseMode, inherited: boolean): boolean {
 
 /** `base` with every valid value in `raw` put over it. */
 export function applySettings(base: SilverStripeSettings, raw: unknown): SilverStripeSettings {
-  const { diagnostics, format, autoClose, autoRename, index } = asObject(raw);
+  const { diagnostics, format, autoClose, autoRename, extractInclude, inlayHints, codeLens, index } =
+    asObject(raw);
 
   const levels = Object.entries(asObject(diagnostics)).filter(([, level]) => oneOf(LEVELS)(level));
   return {
@@ -183,11 +228,30 @@ export function applySettings(base: SilverStripeSettings, raw: unknown): SilverS
       silverstripeTags: oneOf(AUTO_CLOSE_MODES),
     }),
     autoRename: applyValid(base.autoRename, autoRename, { htmlTags: isBoolean }),
+    extractInclude: applyValid(base.extractInclude, extractInclude, {
+      enabled: isBoolean,
+      directories: (v) => isStringArray(v) && (v as string[]).length > 0,
+      askForDirectory: oneOf(ASK_FOR_DIRECTORY),
+      naming: oneOf(NAMING),
+      namePattern: (v) => isString(v) && (v as string).includes('${name}'),
+      nameSeparator: oneOf(NAME_SEPARATORS),
+      passArguments: oneOf(PASS_ARGUMENTS),
+      documentArguments: isBoolean,
+      header: isString,
+      openAfter: oneOf(OPEN_AFTER),
+    }),
+    inlayHints: applyValid(base.inlayHints, inlayHints, {
+      loops: isBoolean,
+      conditions: isBoolean,
+      variables: isBoolean,
+    }),
+    codeLens: applyValid(base.codeLens, codeLens, { templates: isBoolean, php: isBoolean }),
     index: applyValid(base.index, index, {
       enabled: (v) => v === null || isBoolean(v),
       includeVendor: isBoolean,
       exclude: isStringArray,
       includeFolders: isStringArray,
+      locale: (v) => isString(v) && /^[\w-]+$/.test(v as string),
     }),
   };
 }
@@ -207,6 +271,7 @@ function asObject(value: unknown): Record<string, unknown> {
 }
 
 const isBoolean: Check = (value) => typeof value === 'boolean';
+const isString: Check = (value) => typeof value === 'string';
 const isCount: Check = (value) => typeof value === 'number' && value >= 0;
 const isStringArray: Check = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string');
 const oneOf =

@@ -6,6 +6,7 @@
  */
 
 import {
+  CodeLensRefreshRequest,
   createConnection,
   ProposedFeatures,
   TextDocuments,
@@ -13,6 +14,7 @@ import {
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 
+import { IndexChangedNotification } from '../shared/protocol';
 import { runDiagnostics } from './features/diagnostics/runDiagnostics';
 import { Project } from './features/indexer/project';
 import { logError } from './logger';
@@ -24,8 +26,39 @@ export const documents = new TextDocuments(TextDocument);
 export const projectConfig = new ProjectConfig();
 export const settings = new SettingsService(connection, projectConfig);
 
+/** Asks the editor to request again what depends on more than one file. */
+export const refresh = {
+  /** What the editor supports, set when it connects. */
+  codeLens: false,
+  inlayHints: false,
+
+  all(): void {
+    const failed = (error: unknown): void => logError('Could not refresh the editor.', error);
+    if (this.codeLens) {
+      connection.sendRequest(CodeLensRefreshRequest.type).catch(failed);
+    }
+    if (this.inlayHints) {
+      connection.languages.inlayHint.refresh().catch(failed);
+    }
+  },
+};
+
 /** Index changes can fix or break includes, so re-check what is open. */
-export const project = new Project(publishAllDiagnostics);
+export const project = new Project(() => {
+  publishAllDiagnostics();
+  refresh.all();
+  void connection.sendNotification(IndexChangedNotification);
+});
+
+/** Text of the open templates, which may not be saved yet, by path. */
+export function liveTemplates(): Map<string, string> {
+  return new Map(
+    documents
+      .all()
+      .filter((d) => d.languageId === 'silverstripe')
+      .map((d) => [toFsPath(d.uri), d.getText()])
+  );
+}
 
 export function publishAllDiagnostics(): void {
   for (const document of documents.all()) {
@@ -43,7 +76,7 @@ export async function publishDiagnostics(document: TextDocument): Promise<void> 
   if (documents.get(document.uri)?.version === version) {
     void connection.sendDiagnostics({
       uri: document.uri,
-      diagnostics: runDiagnostics(document, project.templates, diagnostics),
+      diagnostics: runDiagnostics(document, project, diagnostics),
     });
   }
 }

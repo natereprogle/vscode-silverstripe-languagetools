@@ -1,8 +1,9 @@
 # SilverStripe Language Tools for VS Code
 
 Language support for **SilverStripe CMS templates** (`*.ss`): highlighting,
-completion, parameter hints, hover, Go to Definition, diagnostics with quick
-fixes, formatting and auto-closing tags.
+completion, inline types, parameter hints, hover, Go to Definition, Find All
+References, diagnostics with quick fixes, refactoring, formatting and auto-closing
+tags.
 
 It reads your PHP as well as your templates, so it knows which class renders a
 template and what `$Foo` means inside a given `<% loop %>`.  The first time
@@ -49,6 +50,7 @@ When something can't be worked out, say so in a template comment:
 - `<% include `: template names, then the arguments that template uses and you
   have not passed yet.
 - `<% `: keywords, with the closer for the current block first.
+- `<%t `: translation keys, with their text.
 - HTML and CSS come from the same language services VS Code uses.  `<script>`
   uses VS Code's own JavaScript support, including hover and parameter hints.
 
@@ -56,6 +58,56 @@ When something can't be worked out, say so in a template comment:
 
 Typing `(` or `,` in `$Image.Fill(300, 200)` shows the PHP method's parameters
 and highlights the current one, including inside nested calls and attributes.
+
+### Inline types
+
+`<% loop $Posts %>` reads as `<% loop $Posts: Post %>`, and conditions show types
+too: `<% if $Author: Person %>`.  `Cmd/Ctrl+Click` a type to open its class.
+Nothing is shown when a type is unknown.  Choose where they appear with
+`silverstripe.inlayHints.*`.
+
+### Links between PHP and templates
+
+Above each template: **Rendered by PersonController** and **Included in 4
+templates**.  Above PHP classes, fields and methods: **Used in 3 templates**.
+Turn either off with `silverstripe.codeLens.*`.
+
+**Find All References** works on variables, includes, and PHP members, and lists
+every template that uses them.
+
+### Template map
+
+**SilverStripe Templates** in the Explorer shows each class, the templates it
+renders, and what those include.  It also lists templates that nothing seems to
+use.  Names built while the site runs can't be seen, so check before deleting one.
+
+### Outline
+
+Blocks and includes appear in the Outline and breadcrumbs, and **Go to Symbol in
+Workspace** finds templates by name.
+
+### Extract to include
+
+Select some markup and choose **Extract to include** from the lightbulb.  You give it a
+name, and the selection moves to a new file with an `<% include %>` in its place.
+
+An include keeps the current item, but `$Up`, `$Top` and arguments given to the
+template around it don't reach inside.  Those are passed as arguments for you:
+
+```html
+<!-- Before -->
+<% loop $Posts %><p>$Heading by $Up.Name</p><% end_loop %>
+<!-- After -->
+<% loop $Posts %><% include PostLine UpName=$Up.Name %><% end_loop %>
+```
+
+Where the file goes, how it is named, what is passed and more are all
+[configurable](#new-includes), for you or for the whole project.
+
+### Translations
+
+For `<%t App\Page.GREETING "Hello" %>`: completion, the text in each language on
+hover, and Go to Definition into `lang/*.yml`.
 
 ### Go to Definition and hover
 
@@ -100,7 +152,11 @@ around.  Turn this off with `silverstripe.autoRename.htmlTags`.
 | `SS_W001` | `missingDollar`      | Warning | A variable in a block tag is missing its `$`, e.g. `<% if Foo %>`. |
 | `SS_W002` | `unresolvedIncludes` | Warning | An included template does not exist in the project or its installed modules. |
 | `SS_W003` | `backslashes`        | Warning | A single backslash that SilverStripe will remove, e.g. `\d` in a script's regex. |
+| `SS_W004` | `riskyOutput`        | Warning | A text field printed without the right escaping: `$Title.RAW`, or `$Title` in a `<script>` without `.JS`. |
+| `SS_W005` | `missingTranslations` | Warning | `<%t Some.KEY %>` with no default text and no entry in a language file. |
 | `SS_H001` | `htmlComments`       | Hint    | An HTML comment is used where a template comment (`<%-- --%>`), which visitors can't see, may fit. |
+| `SS_H002` | `unknownVariables`   | Hint    | A name the class does not have, such as `$Titel`, with the closest match. |
+| `SS_H003` | `queriesInLoops`     | Hint    | A relation read inside a `<% loop %>`, which runs a query for each item. |
 
 Blocks are matched by nesting, as SilverStripe does it.  Indentation never causes
 an error; it only helps decide which tag to point at when one really is missing.
@@ -122,14 +178,37 @@ SilverStripe drops the rest of the template or fails to render it.
 
 The rule checks scripts, styles and HTML attributes, and line endings anywhere.
 
+#### Unknown variables (`SS_H002`)
+
+SilverStripe prints nothing for a name it can't find, so typos are easy to miss.
+This only reports a name when everything it could come from is known.  It stays
+quiet when:
+
+- the class, or any parent, trait or extension of it, isn't known
+- one of them has `__get` or `__call`, or calls `customise($data)`
+- a subclass has the name, or your PHP passes it to a template
+- the template is rendered for another object, as in `$form->setTemplate()`
+
+For anything else that is set at runtime, declare it with `@var`.
+
+#### Queries in loops (`SS_H003`)
+
+Relations passed to `eagerLoad()` anywhere in the project, and loops inside
+`<% cached %>`, are not reported.  Loops are only followed within one template, not
+into its includes.
+
 #### Quick Fixes
 
 | Fix                                                       | Triggered by               |
 | --------------------------------------------------------- | -------------------------- |
 | **Add `$` prefix** *(preferred)*                          | `SS_W001`                  |
 | **Add `$` prefix: all instances in file**                 | `SS_W001` (two or more)    |
+| **Create** the missing include *(preferred)*              | `SS_W002`                  |
 | **Escape backslashes: this instance** *(preferred)*       | `SS_W003`                  |
 | **Escape backslashes: all instances in file**             | `SS_W003` (two or more)    |
+| **Remove `.RAW`** or **Escape with `.JS`** *(preferred)*  | `SS_W004`                  |
+| **Change to** the closest name *(preferred)*              | `SS_H002`                  |
+| **Declare with `@var`**                                   | `SS_H002`                  |
 | **Replace HTML comments: this instance** *(preferred)*    | `SS_H001`                  |
 | **Replace HTML comments: all instances in file**          | `SS_H001`                  |
 | **Suppress: add ignore comment for this line**            | Any                        |
@@ -163,6 +242,8 @@ The rule checks scripts, styles and HTML attributes, and line endings anywhere.
 | ----------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
 | `silverstripe.forceFormat`    | SilverStripe: Format as SilverStripe/HTML Template | One-shot format of the active `.html` file using the SilverStripe pipeline. |
 | `silverstripe.reindexProject` | SilverStripe: Re-index SilverStripe Project        | Rebuilds the index from scratch. Rarely needed, since it updates itself. |
+| `silverstripe.extractInclude` | SilverStripe: Extract to Include                   | Moves the selection into a new include.                                     |
+| `silverstripe.refreshTemplateMap` | SilverStripe: Refresh Template Map             | Reloads the template map.  It also updates itself.                          |
 
 ---
 
@@ -170,8 +251,8 @@ The rule checks scripts, styles and HTML attributes, and line endings anywhere.
 
 ### Sharing settings with a project
 
-An `ssconfig.json` at the project's root sets the diagnostic levels and
-formatting for everyone who works on it.  The names are the same as in VS Code,
+An `ssconfig.json` at the project's root sets the diagnostic levels, formatting
+and how includes are created for everyone who works on it.  The names are the same as in VS Code,
 without `silverstripe.`:
 
 ```jsonc
@@ -184,6 +265,10 @@ without `silverstripe.`:
   "format": {
     "indentSize": 2,
     "wrapAttributes": "force-aligned"
+  },
+  "extractInclude": {
+    "directories": ["themes/main/templates/Includes", "${templateRoot}/Components"],
+    "naming": "PascalCase"
   }
 }
 ```
@@ -204,6 +289,48 @@ they can only be set in VS Code.
 | `silverstripe.format.maxLineLength`          | `number`          | `0`      | Column at which attributes wrap.  `0` means no limit.                              |
 | `silverstripe.format.endWithNewline`         | `boolean`         | `true`   | Ensure file ends with a newline.                                                   |
 | `silverstripe.format.preserveNewlines`       | `boolean`         | `true`   | Preserve blank lines (one consecutive blank line is kept).                         |
+
+### New includes
+
+These apply to **Extract to include**.  `directories`, `header`,
+`documentArguments` and `openAfter` also apply to the quick fix that creates a
+missing include.  All of them can be set in `ssconfig.json`.
+
+| Setting | Type | Default | Description |
+| ------- | ---- | ------- | ----------- |
+| `silverstripe.extractInclude.enabled` | `boolean` | `true` | Offer **Extract to include**. |
+| `silverstripe.extractInclude.directories` | `string[]` | `["${templateRoot}/${namespace}/Includes"]` | Folders for new includes.  See below. |
+| `silverstripe.extractInclude.askForDirectory` | `string` | `"whenSeveral"` | `whenSeveral` asks when more than one folder is configured.  `always` also offers every folder that already holds includes.  `never` uses the first. |
+| `silverstripe.extractInclude.naming` | `string` | `"asTyped"` | `asTyped`, `PascalCase`, `camelCase` or `snake_case`. |
+| `silverstripe.extractInclude.namePattern` | `string` | `"${name}"` | Text to put around the name, e.g. `${name}Partial`. |
+| `silverstripe.extractInclude.nameSeparator` | `string` | `"/"` | `/` or `\\`, for `App/Card` or `App\Card`. |
+| `silverstripe.extractInclude.passArguments` | `string` | `"needed"` | `needed` passes what the include can't read itself.  `all` passes every variable it uses. |
+| `silverstripe.extractInclude.documentArguments` | `boolean` | `false` | List the arguments at the top of the file with `@var`. |
+| `silverstripe.extractInclude.header` | `string` | `""` | Text for the top of every new include. |
+| `silverstripe.extractInclude.openAfter` | `string` | `"beside"` | `beside`, `active` or `no`. |
+
+Relative folders start at the workspace folder.  Placeholders, for a template at
+`app/templates/App/Model/Person.ss`:
+
+| Placeholder | Value |
+| ----------- | ----- |
+| `${templateRoot}` | `app/templates` |
+| `${namespace}` | `App/Model` |
+| `${currentDir}` | `app/templates/App/Model` |
+| `${workspaceFolder}` | The workspace folder |
+
+SilverStripe itself only finds includes below a `templates` folder, either directly
+in a folder or in its `Includes` folder.  You are told if a folder can't work.
+
+### Inline types and links
+
+| Setting | Type | Default | Description |
+| ------- | ---- | ------- | ----------- |
+| `silverstripe.inlayHints.loops` | `boolean` | `true` | Types in `<% loop %>` and `<% with %>`. |
+| `silverstripe.inlayHints.conditions` | `boolean` | `true` | Types in `<% if %>` and `<% else_if %>`. |
+| `silverstripe.inlayHints.variables` | `boolean` | `false` | Types after printed variables, such as `$Title`. |
+| `silverstripe.codeLens.templates` | `boolean` | `true` | Links above templates. |
+| `silverstripe.codeLens.php` | `boolean` | `true` | Links above PHP classes and members. |
 
 ### Auto-close Tags
 
@@ -226,7 +353,11 @@ they can only be set in VS Code.
 | `silverstripe.diagnostics.missingDollar` | `"warning"` |
 | `silverstripe.diagnostics.unresolvedIncludes` | `"warning"` |
 | `silverstripe.diagnostics.backslashes` | `"warning"` |
+| `silverstripe.diagnostics.riskyOutput` | `"warning"` |
+| `silverstripe.diagnostics.missingTranslations` | `"warning"` |
 | `silverstripe.diagnostics.htmlComments` | `"hint"` |
+| `silverstripe.diagnostics.unknownVariables` | `"hint"` |
+| `silverstripe.diagnostics.queriesInLoops` | `"hint"` |
 
 Allowed values are `off`, `hint`, `information`, `warning` and `error`.
 
@@ -238,6 +369,7 @@ Allowed values are `off`, `hint`, `information`, `warning` and `error`.
 | `silverstripe.index.includeVendor`  | `boolean`  | `false`                                               | Index all of `vendor/` up front.  Rarely needed: classes you use are loaded from there on demand. |
 | `silverstripe.index.exclude`        | `string[]` | `["**/node_modules/**", "**/cache/**", "**/.git/**"]` | Glob patterns to skip.                                                                            |
 | `silverstripe.index.includeFolders` | `string[]` | `[]`                                                  | When not empty, only PHP in these workspace-relative folders is indexed.                          |
+| `silverstripe.index.locale`         | `string`   | `"en"`                                                | Language to show for translations.  Installed packages only have this one and English indexed.    |
 
 ### LSP tracing
 
@@ -275,7 +407,8 @@ src/server/
   features/
     indexer/              PHP and template indexes, kept current by project.ts
     template/             "what is $Foo here?"
-    silverstripe/         completion, hover, definition, parameter hints
+    silverstripe/         completion, hover, references, inline types, links, outline
+    refactor/             creating includes
     embedded/             HTML, CSS and JS inside templates
     diagnostics/          one file per rule in rules/
     formatter/            js-beautify plus the SilverStripe passes

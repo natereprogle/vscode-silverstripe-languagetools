@@ -13,31 +13,10 @@ import { DIAGNOSTIC_SOURCE } from '../../../../shared/constants';
 import { isIgnored, emptyIgnoreMap, type IgnoreMap } from './ignoreDirectives';
 import { lineAtOffset } from '../../../util/offset';
 import { scanTags } from '../../../util/ssTags';
+import { bareNames } from '../../template/bareNames';
 import type { DiagnosticRule } from './types';
 
 export const CODE_MISSING_DOLLAR = 'SS_W001';
-
-/**
- * The first name in each `&&` / `||` part of a condition.  A bare name on the
- * right of a comparison (`$Status == Draft`) is a string in SilverStripe, so
- * adding `$` there would change the meaning.
- */
-const CONDITION_RE = /(?:^|&&|\|\|)\s*(?:not\s+)?(?!(?:not|true|false|null)\b)([A-Za-z_]\w*)/gi;
-
-/** The `if` / `unless` that make a cache block conditional are not variables. */
-const FIRST_ARGUMENT_RE = /^\s*(?!(?:if|unless|true|false|null)\b)([A-Za-z_]\w*)/gi;
-
-const ARGUMENT_PATTERNS: Partial<Record<string, RegExp>> = {
-  if: CONDITION_RE,
-  else_if: CONDITION_RE,
-  loop: FIRST_ARGUMENT_RE,
-  with: FIRST_ARGUMENT_RE,
-  cached: FIRST_ARGUMENT_RE,
-  uncached: FIRST_ARGUMENT_RE,
-  cacheblock: FIRST_ARGUMENT_RE,
-};
-
-const QUOTED_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
 
 export interface BareVariableIssue {
   name: string;
@@ -51,18 +30,10 @@ function detectBareVariablesCore(
   ignoreMap: IgnoreMap
 ): BareVariableIssue[] {
   const issues: BareVariableIssue[] = [];
-  for (const { keyword, args, argsStart } of scanTags(source)) {
-    const pattern = ARGUMENT_PATTERNS[keyword];
-    if (!pattern) {
-      continue;
-    }
-    const unquoted = args.replace(QUOTED_RE, (text) => '"'.repeat(text.length));
-    for (const match of unquoted.matchAll(pattern)) {
-      const offset = argsStart + match.index + match[0].length - match[1].length;
-      const line = lineAt(offset);
-      if (!isIgnored(line, ignoreMap)) {
-        issues.push({ name: match[1], line, offset });
-      }
+  for (const { name, offset } of scanTags(source).flatMap(bareNames)) {
+    const line = lineAt(offset);
+    if (!isIgnored(line, ignoreMap)) {
+      issues.push({ name, line, offset });
     }
   }
 

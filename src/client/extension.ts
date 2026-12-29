@@ -20,7 +20,11 @@
  *
  *   3. Apply `silverstripe.trace.server` ({@link registerTrace}).
  *
- *   4. Catch top-level errors and report them to the output channel so
+ *   4. Ask for a name and folder when extracting an include
+ *      ({@link registerIncludes}), and draw the Template Map
+ *      ({@link registerTemplateMap}).
+ *
+ *   5. Catch top-level errors and report them to the output channel so
  *      the user has a single place to look when something misbehaves.
  *
  * Deactivation cleanly stops the language client — the underlying child
@@ -33,6 +37,8 @@ import type { LanguageClient } from 'vscode-languageclient/node';
 import { createLanguageClient } from './lspClient';
 import { registerCommands } from './commands';
 import { askToIndex } from './indexPrompt';
+import { registerIncludes } from './includes';
+import { registerTemplateMap } from './templateMap';
 import { registerTrace } from './trace';
 import { logError, logInfo } from './logger';
 
@@ -47,6 +53,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     client = createLanguageClient(context);
 
     registerCommands(context, client);
+    registerIncludes(context, client);
+    registerTemplateMap(context, client);
 
     await client.start();
     registerTrace(context, client);

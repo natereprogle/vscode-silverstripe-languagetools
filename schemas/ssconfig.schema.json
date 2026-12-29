@@ -151,9 +151,178 @@
           "default": "hint",
           "markdownDescription": "HTML comments that could be template comments, which visitors can't see (`SS_H001`).",
           "description": "HTML comments that could be template comments, which visitors can't see (`SS_H001`)."
+        },
+        "riskyOutput": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "Text fields printed without the right escaping: `$Title.RAW`, or `$Title` in a `<script>` without `.JS` (`SS_W004`).",
+          "description": "Text fields printed without the right escaping: `$Title.RAW`, or `$Title` in a `<script>` without `.JS` (`SS_W004`)."
+        },
+        "missingTranslations": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "`<%t Some.KEY %>` with no default text and no entry in a language file (`SS_W005`).",
+          "description": "`<%t Some.KEY %>` with no default text and no entry in a language file (`SS_W005`)."
+        },
+        "unknownVariables": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "hint",
+          "markdownDescription": "Variables the template's class does not have, such as a misspelled name (`SS_H002`). Only reported when the class is known and nothing adds names at runtime, such as `__get` or `customise()`.",
+          "description": "Variables the template's class does not have, such as a misspelled name (`SS_H002`). Only reported when the class is known and nothing adds names at runtime, such as `__get` or `customise()`."
+        },
+        "queriesInLoops": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "hint",
+          "markdownDescription": "Relations read inside a loop, which run a query for each item (`SS_H003`).",
+          "description": "Relations read inside a loop, which run a query for each item (`SS_H003`)."
+        }
+      }
+    },
+    "extractInclude": {
+      "type": "object",
+      "description": "How new includes are created.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Offer **Extract to include** when markup is selected in a template.",
+          "description": "Offer **Extract to include** when markup is selected in a template."
+        },
+        "directories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "default": [
+            "${templateRoot}/${namespace}/Includes"
+          ],
+          "markdownDescription": "Folders for new includes, used by **Extract to include** and by the quick fix that creates a missing one. Relative paths start at the workspace folder. Available placeholders:\n\n- `${templateRoot}`: the `templates` folder the current template is in\n- `${namespace}`: the folders between `templates` and the current template, such as `App/Model`\n- `${currentDir}`: the folder of the current template\n- `${workspaceFolder}`: the workspace folder\n\nSilverStripe only finds includes below a `templates` folder. Example: `[\"themes/main/templates/Includes\", \"${templateRoot}/Components\"]`.",
+          "description": "Folders for new includes, used by **Extract to include** and by the quick fix that creates a missing one. Relative paths start at the workspace folder. Available placeholders:\n\n- `${templateRoot}`: the `templates` folder the current template is in\n- `${namespace}`: the folders between `templates` and the current template, such as `App/Model`\n- `${currentDir}`: the folder of the current template\n- `${workspaceFolder}`: the workspace folder\n\nSilverStripe only finds includes below a `templates` folder. Example: `[\"themes/main/templates/Includes\", \"${templateRoot}/Components\"]`."
+        },
+        "askForDirectory": {
+          "type": "string",
+          "enum": [
+            "whenSeveral",
+            "always",
+            "never"
+          ],
+          "default": "whenSeveral",
+          "markdownEnumDescriptions": [
+            "Ask when more than one folder is configured.",
+            "Always ask, and also offer every folder in the project that already holds includes.",
+            "Use the first configured folder."
+          ],
+          "markdownDescription": "When **Extract to include** asks which folder to use.",
+          "description": "When **Extract to include** asks which folder to use."
+        },
+        "naming": {
+          "type": "string",
+          "enum": [
+            "asTyped",
+            "PascalCase",
+            "camelCase",
+            "snake_case"
+          ],
+          "default": "asTyped",
+          "markdownEnumDescriptions": [
+            "Use the name exactly as typed.",
+            "`person card` becomes `PersonCard`.",
+            "`person card` becomes `personCard`.",
+            "`person card` becomes `person_card`."
+          ],
+          "markdownDescription": "How the name you type is written.",
+          "description": "How the name you type is written."
+        },
+        "namePattern": {
+          "type": "string",
+          "default": "${name}",
+          "markdownDescription": "Text to put around the name. Must contain `${name}`. Example: `${name}Partial`.",
+          "description": "Text to put around the name. Must contain `${name}`. Example: `${name}Partial`."
+        },
+        "nameSeparator": {
+          "type": "string",
+          "enum": [
+            "/",
+            "\\"
+          ],
+          "default": "/",
+          "markdownDescription": "What separates folders in the `<% include %>` tag: `App/Card` or `App\\Card`. SilverStripe accepts both.",
+          "description": "What separates folders in the `<% include %>` tag: `App/Card` or `App\\Card`. SilverStripe accepts both."
+        },
+        "passArguments": {
+          "type": "string",
+          "enum": [
+            "needed",
+            "all"
+          ],
+          "default": "needed",
+          "markdownEnumDescriptions": [
+            "Pass only what the include can't read itself: `$Up`, `$Top`, and arguments given to the current template.",
+            "Pass every variable the include uses, so that it does not depend on where it is included."
+          ],
+          "markdownDescription": "Which variables **Extract to include** passes as arguments.",
+          "description": "Which variables **Extract to include** passes as arguments."
+        },
+        "documentArguments": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "List the arguments of a new include in a comment at its top, with `@var` and their types.",
+          "description": "List the arguments of a new include in a comment at its top, with `@var` and their types."
+        },
+        "header": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Text to put at the top of every new include, such as a comment.",
+          "description": "Text to put at the top of every new include, such as a comment."
+        },
+        "openAfter": {
+          "type": "string",
+          "enum": [
+            "beside",
+            "active",
+            "no"
+          ],
+          "default": "beside",
+          "markdownEnumDescriptions": [
+            "Open it next to the current template.",
+            "Open it in place of the current template.",
+            "Leave it closed."
+          ],
+          "markdownDescription": "Whether to open a new include.",
+          "description": "Whether to open a new include."
         }
       }
     }
   },
-  "description": "Diagnostic levels and formatting for everyone on the project. They take precedence over the editor's `silverstripe.*` settings; anything left out comes from those."
+  "description": "Diagnostic levels, formatting and how includes are created, for everyone on the project. They take precedence over the editor's `silverstripe.*` settings; anything left out comes from those."
 }

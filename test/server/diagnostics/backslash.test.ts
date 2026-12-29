@@ -7,7 +7,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 
 import { detectBackslashes } from '../../../src/server/features/diagnostics/rules/backslashRule';
 import { runDiagnostics } from '../../../src/server/features/diagnostics/runDiagnostics';
-import { TemplateIndex } from '../../../src/server/features/indexer/templateIndex';
+import { Project } from '../../../src/server/features/indexer/project';
 
 const raw = String.raw;
 /** The flagged text of each issue. */
@@ -66,7 +66,7 @@ describe('backslashRule', () => {
     const source = '<script>\n<%-- silverstripe-ignore next-line --%>\na = /\\d/;\nb = /\\w/;\n</script>';
     const document = TextDocument.create('file:///t.ss', 'silverstripe', 1, source);
     assert.deepStrictEqual(
-      runDiagnostics(document, new TemplateIndex()).map((d) => d.range.start.line),
+      runDiagnostics(document, new Project()).map((d) => d.range.start.line),
       [3]
     );
   });
@@ -79,7 +79,7 @@ describe('backslashRule', () => {
 
   it('explains the problem', () => {
     const document = TextDocument.create('file:///t.ss', 'silverstripe', 1, raw`<script>/\d/</script>`);
-    const [diagnostic] = runDiagnostics(document, new TemplateIndex());
+    const [diagnostic] = runDiagnostics(document, new Project());
     assert.match(String(diagnostic.message), /Did you mean "\\\\d"\?/);
   });
 });

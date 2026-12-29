@@ -12,14 +12,18 @@ import type { VarAnnotation } from '../template/annotations';
 import { GLOBAL_VARIABLES, LOOP_VARIABLES, SCOPE_VARIABLES } from '../template/builtins';
 import { lookupAt } from '../template/lookup';
 import type { Type } from '../template/templateModel';
+import { translateTagAt } from '../template/translate';
 import { includeNameAt } from './definition';
 import { findSilverStripeTagDefinition } from './keywords';
+
+const MAX_LOCALES = 10;
 
 export function provideSilverStripeHover(
   document: TextDocument,
   position: Position,
   filePath: string,
-  { model, templates }: Pick<Project, 'model' | 'templates'>
+  { model, templates, translations }: Pick<Project, 'model' | 'templates' | 'translations'>,
+  locale = 'en'
 ): Hover | null {
   const source = document.getText();
   const offset = document.offsetAt(position);
@@ -28,6 +32,18 @@ export function provideSilverStripeHover(
   if (included) {
     const files = templates.findIncludes(included).map((t) => `\`${t.filePath}\``);
     return files.length > 0 ? markdown(files.join('\n\n')) : null;
+  }
+
+  const translated = translateTagAt(source, offset);
+  if (translated) {
+    const lines = translations
+      .find(translated.key, locale)
+      .slice(0, MAX_LOCALES)
+      .map((t) => `- \`${t.locale}\`: ${t.text}`);
+    return {
+      ...markdown([`**${translated.key}**`, lines.join('\n') || 'Not in any language file.'].join('\n\n')),
+      range: { start: document.positionAt(translated.start), end: document.positionAt(translated.end) },
+    };
   }
 
   const lookup = lookupAt(source, offset);

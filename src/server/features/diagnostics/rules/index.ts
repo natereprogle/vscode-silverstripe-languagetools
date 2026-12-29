@@ -31,12 +31,20 @@
  *   • {@link missingDollarRule}    — SS_W001, missing `$` prefix.
  *   • {@link unresolvedIncludeRule}— SS_W002, unresolved `<% include … %>`.
  *   • {@link backslashRule}        — SS_W003, backslash that will be removed.
+ *   • {@link riskyOutputRule}      — SS_W004, text printed without the right escaping.
+ *   • {@link missingTranslationRule} — SS_W005, translation key with nothing to show.
  *   • {@link htmlCommentRule}      — SS_H001, HTML comment hint.
+ *   • {@link unknownVariableRule}  — SS_H002, name the class does not have.
+ *   • {@link queryInLoopRule}      — SS_H003, relation read once per item.
  */
 
 import { backslashRule } from './backslashRule';
 import { missingDollarRule } from './missingDollarRule';
+import { missingTranslationRule } from './missingTranslationRule';
+import { queryInLoopRule } from './queryInLoopRule';
+import { riskyOutputRule } from './riskyOutputRule';
 import { unclosedBlockRule } from './unclosedBlockRule';
+import { unknownVariableRule } from './unknownVariableRule';
 import { unresolvedIncludeRule } from './unresolvedIncludeRule';
 import { htmlCommentRule } from './htmlCommentRule';
 import type { DiagnosticRule } from './types';
@@ -46,5 +54,9 @@ export const DIAGNOSTIC_RULES: ReadonlyArray<DiagnosticRule> = [
   missingDollarRule,
   unresolvedIncludeRule,
   backslashRule,
+  riskyOutputRule,
+  missingTranslationRule,
   htmlCommentRule,
+  unknownVariableRule,
+  queryInLoopRule,
 ];

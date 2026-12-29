@@ -57,7 +57,7 @@ function includesAll(actual: string[] | null, ...expected: string[]): void {
 
 describe('SilverStripe features on a real site layout', () => {
   before(() =>
-    project.configure([SITE], { enabled: true, includeVendor: false, exclude: [], includeFolders: [] })
+    project.configure([SITE], { enabled: true, includeVendor: false, exclude: [], includeFolders: [], locale: 'en' })
   );
 
   describe('linking templates to classes', () => {
@@ -75,6 +75,19 @@ describe('SilverStripe features on a real site layout', () => {
 
     it('gives an include the scope and arguments of its callers', () => {
       includesAll(completions('app/templates/Includes/PersonBox.ss', '$|'), 'Name', 'Heading');
+    });
+
+    it('does not offer arguments of an outer include in a nested one', () => {
+      const box = path.join(SITE, 'app/templates/Includes/PersonBox.ss');
+      const { text } = project.templates.get(box)!;
+      project.templates.set(box, `${text}<% include Nested %>`);
+      try {
+        const offered = completions('app/templates/Includes/Nested.ss', '$|');
+        includesAll(offered, 'Name');
+        assert.ok(!offered?.includes('Heading'));
+      } finally {
+        project.templates.set(box, text);
+      }
     });
 
     it('merges traits, YAML extensions and annotations', () => {
@@ -290,7 +303,7 @@ describe('SilverStripe features on a real site layout', () => {
   it('resolves includes from modules and reports missing ones', () => {
     const { document } = cursor(PAGE, '<% include ModuleNotice %><% include Missing %>|');
     assert.deepStrictEqual(
-      runDiagnostics(document, project.templates).map((d) => d.message),
+      runDiagnostics(document, project).map((d) => d.message),
       ['Include template "Missing" could not be resolved to an existing .ss file.']
     );
   });

@@ -26,11 +26,20 @@ function otherValue({ type, enum: values, default: current }: Schema): unknown {
     return values.find((v) => v !== current);
   }
   const kind = Array.isArray(type) ? type[0] : type;
-  return kind === 'boolean' ? !current : kind === 'number' ? 7 : ['other'];
+  switch (kind) {
+    case 'boolean':
+      return !current;
+    case 'number':
+      return 7;
+    case 'string':
+      return `${current as string}_other`;
+    default:
+      return ['other'];
+  }
 }
 
 /** Sections a project can set.  The rest are up to each person. */
-const SHARED = ['diagnostics', 'format'];
+const SHARED = ['diagnostics', 'format', 'extractInclude'];
 
 describe('settings', () => {
   let site: string;

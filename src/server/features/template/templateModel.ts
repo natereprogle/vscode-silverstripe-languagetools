@@ -12,9 +12,9 @@
  * allows plenty that cannot be worked out without running it.
  */
 
-import { matchBlocks, scanTags } from '../../util/ssTags';
+import { matchBlocks, scanTags, type SsTag } from '../../util/ssTags';
 import { findMember, type PhpIndex } from '../indexer/phpIndex';
-import { parseType, type PhpMember } from '../indexer/phpParser';
+import { parseType, type PhpClass, type PhpMember } from '../indexer/phpParser';
 import { describeTemplate, type TemplateIndex } from '../indexer/templateIndex';
 import {
   parseUsedBy,
@@ -42,7 +42,15 @@ export interface Scope {
   /** Passed with `<% include Card Title=$Heading %>`, or declared by `@var`. */
   args: Map<string, Argument>;
   isLoop: boolean;
+  /**
+   * Some of what renders this could not be worked out, so names missing from
+   * `type` may still exist.
+   */
+  partial: boolean;
 }
+
+/** Scopes enclosing an offset, outermost first.  Never empty. */
+export type ScopeFinder = (offset: number) => Scope[];
 
 export interface Resolved {
   type: Type;
@@ -83,37 +91,36 @@ export class TemplateModel {
    *  4. for an include, the scope of every place that includes it.
    */
   private inferScope(filePath: string, source: string, depth: number): Scope {
-    const usedBy = resolveUsedByPaths(parseUsedBy(source), filePath, this.folders);
-    if (usedBy.length > 0) {
-      return scope(
-        usedBy.flatMap((p) => {
-          this.php.ensureFile(p);
-          return this.php.classesInFile(p).map((c) => c.fqcn);
-        })
-      );
-    }
-
+    const classes = this.renderersOf(filePath, source);
     const template = describeTemplate(filePath);
-    if (!template) {
-      return scope([]);
-    }
-    const renderers = this.php.findRenderersOf(template.name).map((c) => c.fqcn);
-    const named = template.type === 'Includes' ? [] : this.classesNamed(template.name);
-    const classes = [...new Set([...renderers, ...named].flatMap((c) => this.withController(c)))];
-    if (classes.length > 0 || depth >= MAX_INCLUDE_DEPTH) {
-      return scope(classes);
+    if (classes.length > 0 || !template || depth >= MAX_INCLUDE_DEPTH) {
+      const found = scope(classes);
+      // Rendered for some other object, so these classes may be the wrong ones.
+      found.partial =
+        parseUsedBy(source).length === 0 &&
+        template !== undefined &&
+        this.php.findRenderersOf(template.name).some((c) => c.lentTemplates.includes(template.name));
+      return found;
     }
 
     const merged = scope([]);
-    for (const site of this.templates.includeSites(template.name).slice(0, MAX_INCLUDE_SITES)) {
+    const sites = this.templates.includeSites(template.name);
+    merged.partial = sites.length > MAX_INCLUDE_SITES;
+    for (const site of sites.slice(0, MAX_INCLUDE_SITES)) {
       const { filePath: caller, text } = site.template;
       if (caller === filePath) {
         continue;
       }
       const scopes = this.scopesAt(caller, text, site.offset, depth + 1);
       const current = scopes[scopes.length - 1];
+      merged.partial ||= current.partial || current.type.classes.length === 0;
       merged.type.classes.push(...current.type.classes);
-      current.args.forEach((arg, name) => merged.args.set(name, arg));
+      // An include is given the current item but not the arguments around it, so
+      // those stop here.  A `@var` in a page may describe `customise()` data,
+      // which is part of the item.
+      if (site.template.type !== 'Includes') {
+        current.args.forEach((arg, name) => arg.annotation && merged.args.set(name, arg));
+      }
 
       const tag = scanTags(text).find((t) => t.start === site.offset)!;
       for (const arg of tag.args.matchAll(/(\w+)\s*=\s*(\$)?/g)) {
@@ -127,30 +134,76 @@ export class TemplateModel {
     return merged;
   }
 
-  /** Scopes enclosing `offset`, outermost first.  Never empty. */
-  scopesAt(filePath: string, source: string, offset: number, depth = 0): Scope[] {
-    const scopes = [this.rootScope(filePath, source, depth)];
-    const tags = scanTags(source);
-    const { pairs, unclosed } = matchBlocks(source, tags);
-    const closedAt = new Map(pairs.map((p) => [p.open, p.close.start]));
-
-    for (const tag of [...closedAt.keys(), ...unclosed].sort((a, b) => a.start - b.start)) {
-      const isLoop = tag.keyword === 'loop' || tag.keyword === 'control';
-      const encloses = tag.end <= offset && offset <= (closedAt.get(tag) ?? Infinity);
-      if (!encloses || (!isLoop && tag.keyword !== 'with')) {
-        continue;
-      }
-      const at = /^\s*\$?(?=[A-Za-z_])/.exec(tag.args);
-      const target = at
-        ? this.resolve(scopes, parseLookup(source, tag.argsStart + at[0].length).segments)?.type
-        : scopes[scopes.length - 1].type; // `<% loop %>` repeats the current scope.
-      scopes.push({
-        type: { classes: target?.classes ?? [], list: !isLoop && (target?.list ?? false) },
-        args: new Map(),
-        isLoop,
+  /**
+   * Classes that render a template themselves: rules 1 to 3 of
+   * {@link inferScope}.  Empty for an include that only its callers explain.
+   */
+  renderersOf(filePath: string, source: string): string[] {
+    const usedBy = resolveUsedByPaths(parseUsedBy(source), filePath, this.folders);
+    if (usedBy.length > 0) {
+      return usedBy.flatMap((p) => {
+        this.php.ensureFile(p);
+        return this.php.classesInFile(p).map((c) => c.fqcn);
       });
     }
-    return scopes;
+    const template = describeTemplate(filePath);
+    if (!template) {
+      return [];
+    }
+    const renderers = this.php.findRenderersOf(template.name).map((c) => c.fqcn);
+    const named = template.type === 'Includes' ? [] : this.classesNamed(template.name);
+    return [...new Set([...renderers, ...named].flatMap((c) => this.withController(c)))];
+  }
+
+  /** Scopes enclosing `offset`, outermost first.  Never empty. */
+  scopesAt(filePath: string, source: string, offset: number, depth = 0): Scope[] {
+    return this.scopeFinder(filePath, source, depth)(offset);
+  }
+
+  /** Like {@link scopesAt}, for looking up many offsets in one template. */
+  scopeFinder(filePath: string, source: string, depth = 0): ScopeFinder {
+    const root = this.rootScope(filePath, source, depth);
+    const { pairs, unclosed } = matchBlocks(source);
+    const blocks = [
+      ...pairs.map(({ open, close }) => ({ open, end: close.start })),
+      ...unclosed.map((open) => ({ open, end: Infinity })),
+    ]
+      .filter(({ open }) => /^(?:loop|control|with)$/.test(open.keyword))
+      .sort((a, b) => a.open.start - b.open.start);
+    const known = new Map<SsTag, Scope>();
+
+    return (offset) => {
+      const scopes = [root];
+      for (const { open, end } of blocks) {
+        if (open.end <= offset && offset <= end) {
+          if (!known.has(open)) {
+            known.set(open, this.blockScope(source, open, scopes));
+          }
+          scopes.push(known.get(open)!);
+        }
+      }
+      return scopes;
+    };
+  }
+
+  private blockScope(source: string, tag: SsTag, scopes: readonly Scope[]): Scope {
+    const isLoop = tag.keyword !== 'with';
+    const current = scopes[scopes.length - 1];
+    const at = /^\s*\$?(?=[A-Za-z_])/.exec(tag.args);
+    const target = at
+      ? this.resolve(scopes, parseLookup(source, tag.argsStart + at[0].length).segments)?.type
+      : current.type; // `<% loop %>` repeats the current scope.
+    return {
+      type: { classes: target?.classes ?? [], list: !isLoop && (target?.list ?? false) },
+      args: new Map(),
+      isLoop,
+      partial: current.partial,
+    };
+  }
+
+  /** The indexed class behind a name in a {@link Type}. */
+  classNamed(fqcn: string): PhpClass | undefined {
+    return this.php.get(fqcn);
   }
 
   /** Follow a lookup through the scopes.  Null when any step is unknown. */
@@ -257,9 +310,14 @@ export class TemplateModel {
     return [];
   }
 
-  /** Pages render through their controller, which falls back to the page. */
+  /** Pages render through their controller, which falls back to the page's members. */
   private withController(fqcn: string, includeController = true): string[] {
     if (includeController) {
+      const page = /^(.+?)_?Controller$/.exec(fqcn)?.[1];
+      const ownPage = page && this.php.get(page);
+      if (ownPage) {
+        return [fqcn, ownPage.fqcn];
+      }
       for (const cls of this.php.ancestry(fqcn)) {
         const controller =
           this.php.get(`${cls.fqcn}Controller`) ?? this.php.get(`${cls.fqcn}_Controller`);
@@ -273,5 +331,5 @@ export class TemplateModel {
 }
 
 function scope(classes: string[]): Scope {
-  return { type: { classes, list: false }, args: new Map(), isLoop: false };
+  return { type: { classes, list: false }, args: new Map(), isLoop: false, partial: false };
 }

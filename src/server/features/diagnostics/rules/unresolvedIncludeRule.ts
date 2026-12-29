@@ -40,7 +40,7 @@ export const unresolvedIncludeRule: DiagnosticRule = {
   code: CODE_UNRESOLVED_INCLUDE,
   setting: 'unresolvedIncludes',
   defaultLevel: 'warning',
-  collect({ source, document, ignoreMap, out, templates }) {
+  collect({ source, document, ignoreMap, out, project: { templates } }) {
     if (templates.size === 0) {
       return; // Not indexed yet, or a single file opened on its own.
     }

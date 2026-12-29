@@ -5,31 +5,50 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { TextDocument } from 'vscode-languageserver-textdocument';
 
 import { DIAGNOSTIC_RULES } from '../../../src/server/features/diagnostics/rules';
 import { runDiagnostics } from '../../../src/server/features/diagnostics/runDiagnostics';
-import { TemplateIndex } from '../../../src/server/features/indexer/templateIndex';
+import type { Project } from '../../../src/server/features/indexer/project';
 import type { DiagnosticLevels } from '../../../src/server/settings';
+import { indexSite, open } from '../site';
 
 const ROOT = path.join(__dirname, '..', '..', '..', '..');
 const readJson = (file: string) => JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf-8'));
 
 // One problem for each rule.
-const templates = new TemplateIndex();
-templates.set('/site/templates/Page.ss', '');
-const document = TextDocument.create(
-  'file:///site/templates/Bad.ss',
-  'silverstripe',
-  1,
-  '<% if Foo %>\n<% include Missing %>\n<script>/\\d/</script>\n<!-- a -->'
+const { document } = open(
+  'app/templates/Page.ss',
+  [
+    '<% if Foo %>',
+    '<% include Missing %>',
+    '<script>/\\d/</script>',
+    '<!-- a -->',
+    '$Titel $Title.RAW',
+    '<%t Page.NOPE %>',
+    '<% loop $Related %>$Author.Name<% end_loop %>',
+  ].join('\n')
 );
+let project: Project;
 const severities = (levels?: DiagnosticLevels) =>
-  Object.fromEntries(runDiagnostics(document, templates, levels).map((d) => [d.code, d.severity]));
+  Object.fromEntries(runDiagnostics(document, project, levels).map((d) => [d.code, d.severity]));
 
 describe('diagnostic levels', () => {
+  before(async () => {
+    project = await indexSite();
+  });
+
   it('uses the defaults when nothing is configured', () => {
-    assert.deepStrictEqual(severities(), { SS_E001: 1, SS_W001: 2, SS_W002: 2, SS_W003: 2, SS_H001: 4 });
+    assert.deepStrictEqual(severities(), {
+      SS_E001: 1,
+      SS_W001: 2,
+      SS_W002: 2,
+      SS_W003: 2,
+      SS_W004: 2,
+      SS_W005: 2,
+      SS_H001: 4,
+      SS_H002: 4,
+      SS_H003: 4,
+    });
   });
 
   it('can change or turn off every rule', () => {

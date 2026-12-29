@@ -59,6 +59,16 @@ export interface PhpClass {
   members: PhpMember[];
   /** Template names rendered by this class, e.g. through `renderWith()`. */
   templates: string[];
+  /** Those of `templates` it may render for another object, as in `$form->setTemplate('Form')`. */
+  lentTemplates: string[];
+  /** Strings in its code that could be a template's name. */
+  literals: string[];
+  /** Its members can't all be listed: it has `__get`, or `customise($data)`. */
+  isDynamic: boolean;
+  /** Names its code may give to a template, e.g. `customise(['Total' => 1])`. */
+  providedNames: string[];
+  /** Relations passed to `eagerLoad()`, one name each. */
+  eagerLoads: string[];
 }
 
 const OPAQUE_RE =
@@ -73,6 +83,17 @@ const CONFIG_RE =
   /\bstatic\s+(?:\??[\w\\|]+\s+)?\$(db|fixed_fields|casting|has_one|belongs_to|has_many|many_many|belongs_many_many|extensions|template|templates|controller_template)\s*=\s*/g;
 const RENDER_RE =
   /(?:->|::)\s*(?:renderWith|setTemplate|setHTMLTemplate|setPlainTemplate|setFieldHolderTemplate)\s*\(|\bSSViewer(?:::create)?\s*\(/g;
+
+/** Data handed to a template.  The number is which argument holds it. */
+const DATA_CALLS: [RegExp, number][] = [
+  [/->\s*(?:customise|setDynamicData)\s*\(/g, 0],
+  [/->\s*renderWith\s*\(/g, 1],
+];
+const PROVIDED_RE = /(['"])([A-Za-z_]\w*)\1\s*(?:=>|\]\s*=(?!=))|->\s*([A-Za-z_]\w*)\s*=(?![=>])/g;
+
+/** What comes before `->renderWith()` when an object renders itself. */
+const OWN_RENDER_RE = /\$this\s*(?:->\s*customise\s*\([\s\S]*\)\s*)?$/;
+const LITERAL_RE = /(['"])([A-Za-z_][\w\\/-]*)\1/g;
 
 const LIST_CONFIG = new Set(['has_many', 'many_many', 'belongs_many_many']);
 const PRIMITIVES = new Set([
@@ -108,6 +129,11 @@ export function parsePhp(content: string, filePath: string): PhpClass[] {
       ...position(m.index + m[0].indexOf(m[1], 5)),
       members: [],
       templates: [],
+      lentTemplates: [],
+      literals: [],
+      isDynamic: false,
+      providedNames: [],
+      eagerLoads: [],
     };
     const add = (offset: number, member: Omit<PhpMember, 'owner' | 'filePath' | 'line' | 'character'>): void => {
       cls.members.push({ ...member, owner: fqcn, filePath, ...position(offset) });
@@ -115,6 +141,7 @@ export function parsePhp(content: string, filePath: string): PhpClass[] {
 
     readConfig(code, text, bodyStart, bodyEnd, names, cls, add);
     readMethods(content, code, text, bodyStart, bodyEnd, names, add);
+    readTemplateData(code, text, bodyStart, bodyEnd, cls);
 
     for (const p of within(PROPERTY_RE, code, bodyStart, bodyEnd)) {
       if (!p[2].includes('static')) {
@@ -134,9 +161,15 @@ export function parsePhp(content: string, filePath: string): PhpClass[] {
       const open = r.index + r[0].length - 1;
       const [firstArg] = splitTopLevel(code, open + 1, matchBracket(code, open));
       if (firstArg) {
-        cls.templates.push(...templateNames(text.slice(...firstArg), names, fqcn));
+        const rendered = templateNames(text.slice(...firstArg), names, fqcn);
+        cls.templates.push(...rendered);
+        const statement = code.slice(bodyStart, r.index);
+        if (!OWN_RENDER_RE.test(statement.slice(Math.max(...[';', '{', '}'].map((c) => statement.lastIndexOf(c))) + 1))) {
+          cls.lentTemplates.push(...rendered);
+        }
       }
     }
+    cls.literals = [...new Set([...text.slice(bodyStart, bodyEnd).matchAll(LITERAL_RE)].map((l) => l[2]))];
     readAnnotations(docblockBefore(content, m.index), m.index, names, add);
     classes.push(cls);
   }
@@ -251,6 +284,48 @@ function readMethods(
   }
 }
 
+/** What the class gives to templates beyond its own members. */
+function readTemplateData(code: string, text: string, start: number, end: number, cls: PhpClass): void {
+  const provided = new Set<string>();
+  for (const m of within(METHOD_RE, code, start, end)) {
+    if (/^__(?:get|call)$/i.test(m[2])) {
+      cls.isDynamic = true;
+    }
+    const close = matchBracket(code, m.index + m[0].length - 1);
+    const open = code.indexOf('{', close);
+    const semicolon = code.indexOf(';', close);
+    if (open === -1 || (semicolon !== -1 && semicolon < open)) {
+      continue; // Abstract.
+    }
+    const body = text.slice(open, matchBracket(code, open));
+    for (const name of body.matchAll(PROVIDED_RE)) {
+      provided.add(name[2] ?? name[3]);
+    }
+    if (/^get_template_(?:global|iterator)_variables$/.test(m[2])) {
+      for (const name of body.matchAll(/['"](\w+)['"]/g)) {
+        provided.add(name[1]);
+      }
+    }
+  }
+  cls.providedNames = [...provided];
+
+  for (const [re, index] of DATA_CALLS) {
+    for (const m of within(re, code, start, end)) {
+      const open = m.index + m[0].length - 1;
+      const data = splitTopLevel(code, open + 1, matchBracket(code, open))[index];
+      if (data && !/^\s*(?:\[|array\s*\()/.test(code.slice(...data))) {
+        cls.isDynamic = true;
+      }
+    }
+  }
+  for (const m of within(/->\s*eagerLoad\s*\(/g, code, start, end)) {
+    const open = m.index + m[0].length - 1;
+    for (const chain of text.slice(open, matchBracket(code, open)).matchAll(/['"]([\w.]+)['"]/g)) {
+      cls.eagerLoads.push(...chain[1].split('.'));
+    }
+  }
+}
+
 function readParams(sources: string[], doc: string): PhpParam[] {
   return sources.flatMap((source) => {
     // Drop attributes and promoted-constructor modifiers.
@@ -297,7 +372,7 @@ function dbFieldClass(name: string): string {
 function templateNames(expression: string, names: NameResolver, self: string): string[] {
   const out: string[] = [];
   for (const m of expression.matchAll(
-    /([\w\\]+)::class(?:\s*\.\s*['"]([\w]+)['"])?|(?:=>\s*)?(['"])([\w\\/]+)\3(?!\s*=>)/g
+    /([\w\\]+)::class(?:\s*\.\s*['"]([\w]+)['"])?|(?:=>\s*)?(['"])([\w\\/-]+)\3(?!\s*=>)/g
   )) {
     const name = m[1]
       ? (/^(?:static|self)$/.test(m[1]) ? self : names.resolve(m[1])) + (m[2] ?? '')

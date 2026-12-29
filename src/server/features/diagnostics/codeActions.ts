@@ -5,6 +5,10 @@
  *
  *  - SS_W001 (missing $) → "Add `$` prefix" (this + all)
  *  - SS_W003 (backslash) → "Escape backslashes" (this + all)
+ *  - SS_W002 (missing include) → "Create ...", one for each configured folder
+ *  - SS_W004 (risky output) → escape it properly
+ *  - SS_H002 (unknown variable) → use the suggested name, or declare it
+ *  - A selection            → "Extract to include..."
  *  - SS_H001 (HTML comment) → "Replace with `<%-- … --%>`" (this + all)
  *  - Any SS diagnostic    → "Add `silverstripe-ignore` directive" variants
  */
@@ -18,6 +22,7 @@ import {
   type TextEdit,
 } from 'vscode-languageserver/node';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
+import { URI } from 'vscode-uri';
 
 import { CODE_BACKSLASH, detectBackslashes } from './rules/backslashRule';
 import { buildIgnoreMapForDocument } from './rules/ignoreDirectives';
@@ -26,13 +31,27 @@ import {
   CODE_HTML_COMMENT,
   detectHtmlComments,
 } from './rules/htmlCommentRule';
+import { CODE_RISKY_OUTPUT, detectRiskyOutput } from './rules/riskyOutputRule';
+import { CODE_UNKNOWN_VARIABLE, type UnknownVariableData } from './rules/unknownVariableRule';
+import { CODE_UNRESOLVED_INCLUDE } from './rules/unresolvedIncludeRule';
 import { DIAGNOSTIC_SOURCE } from '../../../shared/constants';
+import type { ExtractIncludeSettings } from '../../settings';
+import type { Project } from '../indexer/project';
+import { getCreateIncludeActions, getExtractAction } from '../refactor/refactorActions';
+import { scopedLookups } from '../template/scopedLookups';
+
+export interface CodeActionContext {
+  project: Project;
+  extractInclude: ExtractIncludeSettings;
+}
 
 export function buildCodeActions(
   params: CodeActionParams,
-  document: TextDocument
+  document: TextDocument,
+  { project, extractInclude }: CodeActionContext
 ): CodeAction[] {
-  const actions: CodeAction[] = [];
+  const filePath = URI.parse(document.uri).fsPath;
+  const actions: CodeAction[] = getExtractAction(document, params, extractInclude);
   const seenHtmlAll = { added: false };
   let seenDollarAll = false;
   let seenBackslashAll = false;
@@ -52,6 +71,15 @@ export function buildCodeActions(
     if (diag.code === CODE_BACKSLASH) {
       actions.push(...escapeBackslashes(document, diag, !seenBackslashAll));
       seenBackslashAll = true;
+    }
+    if (diag.code === CODE_UNRESOLVED_INCLUDE) {
+      actions.push(...getCreateIncludeActions(document, filePath, diag, project, extractInclude));
+    }
+    if (diag.code === CODE_RISKY_OUTPUT) {
+      actions.push(...escapeOutput(document, filePath, diag, project));
+    }
+    if (diag.code === CODE_UNKNOWN_VARIABLE) {
+      actions.push(...fixUnknownVariable(document, diag));
     }
     if (diag.code === CODE_HTML_COMMENT) {
       actions.push(replaceHtmlCommentSingle(document, diag));
@@ -138,6 +166,66 @@ function escapeBackslashes(document: TextDocument, diag: Diagnostic, offerAll: b
   }
   if (offerAll && issues.length > 1) {
     actions.push(fix('Escape backslashes: all instances in file', issues.flatMap((i) => i.offsets)));
+  }
+  return actions;
+}
+
+function escapeOutput(document: TextDocument, filePath: string, diag: Diagnostic, { model, php }: Project): CodeAction[] {
+  const source = document.getText();
+  const start = document.offsetAt(diag.range.start);
+  const issue = detectRiskyOutput(source, scopedLookups(source, filePath, model), model, php).find((i) => i.start === start);
+  if (!issue) {
+    return [];
+  }
+  const { fix, kind } = issue;
+  return [
+    {
+      title: kind === 'raw' ? 'Remove ".RAW"' : 'Escape for JavaScript with ".JS"',
+      kind: CodeActionKind.QuickFix,
+      diagnostics: [diag],
+      isPreferred: true,
+      edit: {
+        changes: {
+          [document.uri]: [
+            { range: { start: document.positionAt(fix.start), end: document.positionAt(fix.end) }, newText: fix.newText },
+          ],
+        },
+      },
+    },
+  ];
+}
+
+function fixUnknownVariable(document: TextDocument, diag: Diagnostic): CodeAction[] {
+  const data = diag.data as UnknownVariableData | undefined;
+  if (!data) {
+    return [];
+  }
+  const actions: CodeAction[] = [];
+  if (data.suggestion) {
+    actions.push({
+      title: `Change to "${data.suggestion}"`,
+      kind: CodeActionKind.QuickFix,
+      diagnostics: [diag],
+      isPreferred: true,
+      edit: { changes: { [document.uri]: [{ range: diag.range, newText: data.suggestion }] } },
+    });
+  }
+  if (data.canDeclare) {
+    // Some comments only count on line 1, so go below any that is there.
+    const line = document.getText().startsWith('<%--') && document.lineCount > 1
+      ? document.positionAt(document.getText().indexOf('--%>')).line + 1
+      : 0;
+    const position = { line, character: 0 };
+    actions.push({
+      title: `Declare "$${data.name}" with @var`,
+      kind: CodeActionKind.QuickFix,
+      diagnostics: [diag],
+      edit: {
+        changes: {
+          [document.uri]: [{ range: { start: position, end: position }, newText: `<%-- @var $${data.name} --%>\n` }],
+        },
+      },
+    });
   }
   return actions;
 }

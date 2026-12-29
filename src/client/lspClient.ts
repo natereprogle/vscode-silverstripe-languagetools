@@ -72,6 +72,7 @@ export function createLanguageClient(context: vscode.ExtensionContext): Language
       fileEvents: [
         vscode.workspace.createFileSystemWatcher('**/*.{php,ss}'),
         vscode.workspace.createFileSystemWatcher('**/_config/**/*.{yml,yaml}'),
+        vscode.workspace.createFileSystemWatcher('**/lang/*.{yml,yaml}'),
         vscode.workspace.createFileSystemWatcher('**/ssconfig.{json,json5}'),
         vscode.workspace.createFileSystemWatcher('**/vendor/composer/installed.json'),
       ],
