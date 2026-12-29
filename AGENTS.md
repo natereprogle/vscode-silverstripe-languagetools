@@ -258,7 +258,8 @@ require failure shows the unresolved path.
 Three places must be in sync:
 
 1. The feature in `src/server/features/`.
-2. The `connection.on<X>(...)` handler in `src/server/server.ts`.
+2. The `connection.on<X>(...)` handler in `src/server/server.ts`.  Wrap it in
+   `withTemplate`, or `withDocument` if it also answers for PHP files.
 3. The capability flag in the `onInitialize` response in the same file — VS Code only sends requests for
    capabilities the server advertised.
 

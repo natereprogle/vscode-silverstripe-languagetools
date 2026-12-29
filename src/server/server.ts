@@ -39,6 +39,7 @@ import {
   settings,
   toFsPath,
   withDocument,
+  withTemplate,
 } from './context';
 import { getAutoCloseInsertion } from './features/autoClose/decideAutoClose';
 import { buildCodeActions } from './features/diagnostics/codeActions';
@@ -184,7 +185,7 @@ documents.onDidClose(({ document }) => {
 /* ── requests ────────────────────────────────────────────────────────────── */
 
 connection.onCompletion(
-  withDocument('Completion', async (document, { position }) => {
+  withTemplate('Completion', async (document, { position }) => {
     await project.ready;
     const { locale } = (await settings.getSettings()).index;
     const own = provideSilverStripeCompletions(document, position, toFsPath(document.uri), project, locale);
@@ -197,7 +198,7 @@ connection.onCompletion(
 );
 
 connection.onHover(
-  withDocument('Hover', async (document, { position }) => {
+  withTemplate('Hover', async (document, { position }) => {
     await project.ready;
     const { locale } = (await settings.getSettings()).index;
     const own = provideSilverStripeHover(document, position, toFsPath(document.uri), project, locale);
@@ -210,14 +211,14 @@ connection.onHover(
 );
 
 connection.onSignatureHelp(
-  withDocument('Signature help', async (document, { position }) => {
+  withTemplate('Signature help', async (document, { position }) => {
     await project.ready;
     return provideSignatureHelp(document.getText(), document.offsetAt(position), toFsPath(document.uri), project);
   })
 );
 
 connection.onDefinition(
-  withDocument('Definition', async (document, { position }) => {
+  withTemplate('Definition', async (document, { position }) => {
     await project.ready;
     const { locale } = (await settings.getSettings()).index;
     return findDefinitions(document.getText(), document.offsetAt(position), toFsPath(document.uri), project, locale);
@@ -248,14 +249,14 @@ connection.onCodeLens(
 );
 
 connection.languages.inlayHint.on(
-  withDocument('Inlay hints', async (document, { range }) => {
+  withTemplate('Inlay hints', async (document, { range }) => {
     await project.ready;
     const { inlayHints } = await settings.getSettings(document.uri);
     return getInlayHints(document, range, toFsPath(document.uri), project, inlayHints);
   })
 );
 
-connection.onDocumentSymbol(withDocument('Outline', getDocumentSymbols));
+connection.onDocumentSymbol(withTemplate('Outline', getDocumentSymbols));
 
 connection.onWorkspaceSymbol(async ({ query }) => {
   await project.ready;
@@ -263,35 +264,35 @@ connection.onWorkspaceSymbol(async ({ query }) => {
 });
 
 connection.onCodeAction(
-  withDocument('Code action', async (document, params) => {
+  withTemplate('Code action', async (document, params) => {
     const { extractInclude } = await settings.getSettings(document.uri);
     return buildCodeActions(params, document, { project, extractInclude });
   })
 );
 
-connection.onFoldingRanges(withDocument('Folding', getFoldingRanges));
+connection.onFoldingRanges(withTemplate('Folding', getFoldingRanges));
 
 connection.languages.onLinkedEditingRange(
-  withDocument('Linked tags', async (document, { position }) =>
+  withTemplate('Linked tags', async (document, { position }) =>
     (await settings.getSettings(document.uri)).autoRename.htmlTags ? getLinkedTags(document, position) : null
   )
 );
 
 connection.onDocumentFormatting(
-  withDocument('Format', async (document, { options }) =>
+  withTemplate('Format', async (document, { options }) =>
     formatDocument(document, (await settings.getSettings(document.uri)).format, options)
   )
 );
 
 connection.onDocumentRangeFormatting(
-  withDocument('Format selection', async (document, { options, range }) =>
+  withTemplate('Format selection', async (document, { options, range }) =>
     formatRange(document, range, (await settings.getSettings(document.uri)).format, options)
   )
 );
 
 connection.onRequest(
   AutoCloseTagRequest,
-  withDocument('Auto-close', async (document, params) => {
+  withTemplate('Auto-close', async (document, params) => {
     const result = getAutoCloseInsertion(
       document.getText(),
       document.offsetAt(params.position),
@@ -305,7 +306,7 @@ connection.onRequest(
 
 connection.onRequest(
   EmbeddedScriptRequest,
-  withDocument('Embedded script', async (document, { position, feature }) => {
+  withTemplate('Embedded script', async (document, { position, feature }) => {
     if (getModeAt(document, position) !== 'javascript') {
       return null;
     }
@@ -324,7 +325,7 @@ connection.onRequest(
 
 connection.onRequest(
   ExtractOptionsRequest,
-  withDocument('Extract options', async (document) => {
+  withTemplate('Extract options', async (document) => {
     await project.ready;
     const { extractInclude } = await settings.getSettings(document.uri);
     return getExtractOptions(toFsPath(document.uri), project, extractInclude);
@@ -333,7 +334,7 @@ connection.onRequest(
 
 connection.onRequest(
   ExtractIncludeRequest,
-  withDocument('Extract to include', async (document, params) => {
+  withTemplate('Extract to include', async (document, params) => {
     await project.ready;
     const { extractInclude } = await settings.getSettings(document.uri);
     return runExtractInclude(document, toFsPath(document.uri), params, project, extractInclude);

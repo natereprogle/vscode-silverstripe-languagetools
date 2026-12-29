@@ -14,6 +14,7 @@ import {
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 
+import { SILVERSTRIPE_LANGUAGE_ID } from '../shared/constants';
 import { IndexChangedNotification } from '../shared/protocol';
 import { runDiagnostics } from './features/diagnostics/runDiagnostics';
 import { Project } from './features/indexer/project';
@@ -55,7 +56,7 @@ export function liveTemplates(): Map<string, string> {
   return new Map(
     documents
       .all()
-      .filter((d) => d.languageId === 'silverstripe')
+      .filter((d) => d.languageId === SILVERSTRIPE_LANGUAGE_ID)
       .map((d) => [toFsPath(d.uri), d.getText()])
   );
 }
@@ -67,7 +68,7 @@ export function publishAllDiagnostics(): void {
 }
 
 export async function publishDiagnostics(document: TextDocument): Promise<void> {
-  if (document.languageId !== 'silverstripe') {
+  if (document.languageId !== SILVERSTRIPE_LANGUAGE_ID) {
     return;
   }
   const { version } = document;
@@ -105,4 +106,14 @@ export function withDocument<P extends { textDocument: { uri: string } }, R>(
       return null;
     }
   };
+}
+
+/** `withDocument` for templates only.  PHP files are open here too, for links and references. */
+export function withTemplate<P extends { textDocument: { uri: string } }, R>(
+  name: string,
+  handler: (document: TextDocument, params: P) => R | Promise<R>
+): (params: P) => Promise<R | null> {
+  return withDocument<P, R | null>(name, (document, params) =>
+    document.languageId === SILVERSTRIPE_LANGUAGE_ID ? handler(document, params) : null
+  );
 }

@@ -58,6 +58,27 @@ describe('project tools', function () {
     await vscode.commands.executeCommand('workbench.action.files.revert');
   });
 
+  it('does not close generics in PHP as if they were tags', async () => {
+    const editor = await show('app/src/Model/Person.php');
+    const { document } = editor;
+    // Once links appear, the server is following this file.
+    await until('the links', async () =>
+      (await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri))[0]
+    );
+    try {
+      await editor.edit((edit) => edit.insert(new vscode.Position(1, 0), '// $a->b\n\n'));
+      editor.selection = new vscode.Selection(2, 0, 2, 0);
+      await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+      for (const text of '// DataList<SomeObject>') {
+        await vscode.commands.executeCommand('type', { text });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      assert.strictEqual(document.lineAt(2).text, '// DataList<SomeObject>');
+    } finally {
+      await vscode.commands.executeCommand('workbench.action.files.revert');
+    }
+  });
+
   it('extracts an include, saves it, and opens it', async () => {
     const { showInputBox } = vscode.window;
     vscode.window.showInputBox = (() => Promise.resolve('page title')) as typeof showInputBox;
