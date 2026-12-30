@@ -18,8 +18,8 @@ const VISIBLE_MS = 5000;
 /**
  * Adds the status bar item, which is hidden until indexing starts.
  *
- * @param {vscode.ExtensionContext} context - The extension's context, which removes the
- *   item on deactivation.
+ * @param {Pick<vscode.ExtensionContext, 'subscriptions'>} context - The extension's
+ *   context, which removes the item on deactivation.
  * @param {Pick<LanguageClient, 'onNotification'>} client - The client that hears from the
  *   server.
  * @param {number} visibleMs - Milliseconds before the outcome disappears.
@@ -36,7 +36,14 @@ export function registerIndexStatus(
 
   context.subscriptions.push(
     item,
-    { dispose: () => clearTimeout(timer) },
+    {
+      /**
+       * Forgets a pending hide, as the item is gone by then.
+       *
+       * @returns {void} Nothing.
+       */
+      dispose: () => clearTimeout(timer),
+    },
     client.onNotification(IndexingNotification, (status: IndexingStatus) => {
       // A new build may start while the outcome of the last is still visible.
       clearTimeout(timer);
