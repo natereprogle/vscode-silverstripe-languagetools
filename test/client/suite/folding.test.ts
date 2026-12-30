@@ -19,6 +19,7 @@ describe('folding in the editor', function () {
     const document = await vscode.workspace.openTextDocument(file);
     const editor = await vscode.window.showTextDocument(document);
 
+    // The server may still be starting, so ask until it answers.
     let ranges: vscode.FoldingRange[] = [];
     for (let i = 0; i < 100 && ranges.length === 0; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -30,6 +31,7 @@ describe('folding in the editor', function () {
     }
     assert.deepStrictEqual(ranges.map((r) => [r.start, r.end]), [[0, 2]]);
 
+    // A fold splits what is visible into a range above it and one below.
     await vscode.commands.executeCommand('editor.fold', { selectionLines: [0] });
     for (let i = 0; i < 50 && editor.visibleRanges.length < 2; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 100));

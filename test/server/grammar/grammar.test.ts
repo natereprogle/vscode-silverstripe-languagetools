@@ -34,7 +34,12 @@ const HTML = {
 
 let grammar: IGrammar;
 
-/** `[text, most specific scope]` for each token, without the common suffix. */
+/**
+ * `[text, most specific scope]` for each token, without the common suffix.
+ *
+ * @param {string} line - One line of a template.
+ * @returns {[string, string][]} The tokens, without empty ones.
+ */
 function tokens(line: string): [string, string][] {
   return grammar
     .tokenizeLine(line, INITIAL)
@@ -45,6 +50,15 @@ function tokens(line: string): [string, string][] {
     .filter(([text]) => text !== '');
 }
 
+/**
+ * Checks the scope of some of the tokens on a line.
+ *
+ * @param {string} line - One line of a template.
+ * @param {Record<string, string>} expected - Scope by token text, without
+ *   `.silverstripe`.
+ * @returns {void} Nothing.
+ * @throws {AssertionError} If a token is missing or has another scope.
+ */
 function assertScopes(line: string, expected: Record<string, string>): void {
   const actual = tokens(line);
   for (const [text, scope] of Object.entries(expected)) {
@@ -58,14 +72,33 @@ function assertScopes(line: string, expected: Record<string, string>): void {
 
 describe('TextMate grammar', () => {
   before(async () => {
+    // The regular expression engine that TextMate grammars are written for.
     const wasm = fs.readFileSync(require.resolve('vscode-oniguruma/release/onig.wasm'));
     await loadWASM(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength));
     const file = path.join(ROOT, 'syntaxes', 'silverstripe.tmLanguage.json');
     const registry = new Registry({
       onigLib: Promise.resolve({
+        /**
+         * Creates a scanner that tries several patterns at once.
+         *
+         * @param {string[]} patterns - Regular expressions.
+         * @returns {OnigScanner} The scanner.
+         */
         createOnigScanner: (patterns: string[]) => new OnigScanner(patterns),
+        /**
+         * Wraps a string for the scanner.
+         *
+         * @param {string} s - The text.
+         * @returns {OnigString} The wrapped text.
+         */
         createOnigString: (s: string) => new OnigString(s),
       }),
+      /**
+       * Our own grammar, and the stand-in for HTML.  Others are left out.
+       *
+       * @param {string} scope - Scope name of the grammar.
+       * @returns {Promise<IRawGrammar | null>} The grammar, or null if there is none.
+       */
       loadGrammar: async (scope: string) =>
         scope === 'text.html.silverstripe'
           ? parseRawGrammar(fs.readFileSync(file, 'utf-8'), file)

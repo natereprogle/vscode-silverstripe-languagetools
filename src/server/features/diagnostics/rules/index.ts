@@ -51,6 +51,7 @@ import { unresolvedIncludeRule } from './unresolvedIncludeRule';
 import { htmlCommentRule } from './htmlCommentRule';
 import type { DiagnosticRule } from './types';
 
+/** Every rule, in the order they run. */
 export const DIAGNOSTIC_RULES: ReadonlyArray<DiagnosticRule> = [
   unclosedBlockRule,
   missingDollarRule,

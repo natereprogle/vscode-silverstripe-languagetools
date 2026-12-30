@@ -11,8 +11,17 @@ import { translateTags, type TranslateTag } from '../../template/translate';
 import { emptyIgnoreMap, isIgnored, type IgnoreMap } from './ignoreDirectives';
 import type { DiagnosticRule } from './types';
 
+/** Diagnostic code of this rule. */
 export const CODE_MISSING_TRANSLATION = 'SS_W005';
 
+/**
+ * Finds the `<%t %>` tags that would print nothing.
+ *
+ * @param {string} source - Text of the template.
+ * @param {(key: string) => boolean} exists - Whether any language file has a key.
+ * @param {IgnoreMap} ignoreMap - Lines on which nothing should be reported.
+ * @returns {TranslateTag[]} The tags, in document order.
+ */
 export function detectMissingTranslations(
   source: string,
   exists: (key: string) => boolean,
@@ -27,6 +36,13 @@ export const missingTranslationRule: DiagnosticRule = {
   code: CODE_MISSING_TRANSLATION,
   setting: 'missingTranslations',
   defaultLevel: 'warning',
+  /**
+   * Reports translations without any text.
+   *
+   * @param {RuleCollectContext} context - The document, the project and where to put the
+   *   results.
+   * @returns {void} Nothing; warnings are pushed to `out`.
+   */
   collect({ source, document, ignoreMap, out, project: { templates, translations } }) {
     if (templates.size === 0) {
       return; // Not indexed yet, or a single file opened on its own.

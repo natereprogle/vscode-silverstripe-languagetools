@@ -6,6 +6,7 @@
  * usable from tests without any harness.
  */
 
+/** A keyword, or a snippet built from several, as offered to the user. */
 export interface SilverStripeTagDefinition {
   /**
    * The primary keyword string shown in the completion list (e.g. `'if'`,
@@ -33,6 +34,7 @@ export interface SilverStripeTagDefinition {
   noSpace?: boolean;
 }
 
+/** Every keyword and snippet.  `sortText` decides the order in which they are offered. */
 export const SILVERSTRIPE_TAG_DEFINITIONS: readonly SilverStripeTagDefinition[] = [
   {
     keyword: 'if',
@@ -199,9 +201,10 @@ const SILVERSTRIPE_TAG_LOOKUP = new Map(
 /**
  * Look up a {@link SilverStripeTagDefinition} by its single-word keyword.
  *
- * @returns The matching definition, or `undefined` if not found.
- *   Multi-word keywords (e.g. `'if else'`) are intentionally not in the
- *   lookup table and always return `undefined`.
+ * @param {string} keyword - The keyword as written in the tag, e.g. `loop`.
+ * @returns {SilverStripeTagDefinition | undefined} The matching definition, or
+ *   `undefined` if not found.  Multi-word keywords (e.g. `'if else'`) are intentionally
+ *   not in the lookup table and always return `undefined`.
  */
 export function findSilverStripeTagDefinition(
   keyword: string

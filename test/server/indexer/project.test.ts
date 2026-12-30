@@ -30,17 +30,48 @@ describe('Project', () => {
 
   afterEach(() => fs.rmSync(site, { recursive: true, force: true }));
 
+  /**
+   * Full path of a file in the site.
+   *
+   * @param {string} file - Path below the site.
+   * @returns {string} The path.
+   */
   const at = (file: string): string => path.join(site, file);
+  /**
+   * Writes a file and reports it as changed.
+   *
+   * @param {string} file - Path below the site.
+   * @param {string} text - Its contents.
+   * @returns {Promise<void>} Resolves once the index has it.
+   */
   const write = (file: string, text: string): Promise<void> => {
     fs.mkdirSync(path.dirname(at(file)), { recursive: true });
     fs.writeFileSync(at(file), text);
     return project.filesChanged([{ filePath: at(file), deleted: false }]);
   };
+  /**
+   * Deletes a file and reports it as deleted.
+   *
+   * @param {string} file - Path below the site.
+   * @returns {Promise<void>} Resolves once the index is up to date.
+   */
   const remove = (file: string): Promise<void> => {
     fs.rmSync(at(file));
     return project.filesChanged([{ filePath: at(file), deleted: true }]);
   };
+  /**
+   * Whether a PHP file is indexed.
+   *
+   * @param {string} file - Path below the site.
+   * @returns {boolean} True if it is.
+   */
   const hasPhp = (file: string): boolean => project.php.hasFile(at(file));
+  /**
+   * Whether a template is indexed.
+   *
+   * @param {string} file - Path below the site.
+   * @returns {boolean} True if it is.
+   */
   const hasTemplate = (file: string): boolean => project.templates.get(at(file)) !== undefined;
 
   it('adds, updates and removes PHP and templates', async () => {
@@ -50,6 +81,7 @@ describe('Project', () => {
     await remove('app/src/New.php');
     await remove('app/templates/New.ss');
     assert.ok(!hasPhp('app/src/New.php') && !hasTemplate('app/templates/New.ss'));
+    // The first build, two files added and two removed.
     assert.strictEqual(updates, 5);
   });
 
@@ -60,6 +92,7 @@ describe('Project', () => {
     await project.filesChanged([{ filePath: path.join(os.tmpdir(), 'Outside.php'), deleted: false }]);
     assert.ok(!hasPhp('node_modules/x/A.php') && !hasPhp('vendor/other/lib/B.php'));
     assert.ok(!hasTemplate('app/notes/loose.ss'));
+    // Only the first build.
     assert.strictEqual(updates, 1);
   });
 
@@ -88,12 +121,14 @@ describe('Project', () => {
   });
 
   it('rebuilds after composer runs or many files change', async () => {
+    // Written without telling the project, so only a rebuild can find it.
     fs.writeFileSync(at('app/src/Quiet.php'), '<?php class Quiet {}');
     await project.filesChanged([{ filePath: at('vendor/composer/installed.json'), deleted: false }]);
     assert.ok(hasPhp('app/src/Quiet.php'));
 
     fs.writeFileSync(at('app/src/Quiet2.php'), '<?php class Quiet2 {}');
     await project.filesChanged(
+      // One more than the number of changes that leads to a rebuild.
       Array.from({ length: 201 }, (_, i) => ({ filePath: at(`app/x${i}.php`), deleted: true }))
     );
     assert.ok(hasPhp('app/src/Quiet2.php'));

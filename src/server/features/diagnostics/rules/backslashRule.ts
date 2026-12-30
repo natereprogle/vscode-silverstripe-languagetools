@@ -21,8 +21,10 @@ import { replaceLookups } from '../../template/lookup';
 import { emptyIgnoreMap, isIgnored, type IgnoreMap } from './ignoreDirectives';
 import type { DiagnosticRule } from './types';
 
+/** Diagnostic code of this rule. */
 export const CODE_BACKSLASH = 'SS_W003';
 
+/** Backslashes to report together: those in one string, or one on its own. */
 export interface BackslashIssue {
   /** Each backslash to double. */
   offsets: number[];
@@ -31,13 +33,20 @@ export interface BackslashIssue {
   end: number;
   /** The first escape, e.g. `\d`. */
   escape: string;
+  /** Whether it is the last character of its line, which breaks the template. */
   endsLine: boolean;
 }
 
 /** `\$Foo`, `\{$Foo}` and `\<%` are how a template prints those literally. */
 const INTENDED_RE = /\\(?:\$[A-Za-z_]|\{\$[A-Za-z_]|<%)/y;
 
-/** Backslashes in one string, regex or attribute are reported together. */
+/**
+ * Backslashes in one string, regex or attribute are reported together.
+ *
+ * @param {string} source - Text of the template.
+ * @param {IgnoreMap} ignoreMap - Lines on which nothing should be reported.
+ * @returns {BackslashIssue[]} The issues, in document order.
+ */
 export function detectBackslashes(
   source: string,
   ignoreMap: IgnoreMap = emptyIgnoreMap()
@@ -47,17 +56,28 @@ export function detectBackslashes(
   }
   // SilverStripe parses the arguments in `$Foo.Bar("\d")` itself.
   const masked = replaceLookups(maskSilverStripe(source), ' ');
+  // Offsets by the string or place they belong to.
   const groups = new Map<string, number[]>();
+  /**
+   * Adds a backslash to its group.
+   *
+   * @param {string} key - Identifies the group.
+   * @param {number} offset - Offset of the backslash.
+   * @returns {void} Nothing; `groups` is updated.
+   */
   const add = (key: string, offset: number): void => {
     groups.set(key, [...(groups.get(key) ?? []), offset]);
   };
 
+  // 1. Backslashes in scripts, styles and tags.  Those in plain text are left alone.
   for (const token of scanHtml(source)) {
     let literals: Range[];
     let comments: Range[] = [];
+    // Find the strings, for grouping, and the comments, where it makes no difference.
     if (token.kind === 'raw' && (token.name === 'script' || token.name === 'style')) {
       ({ literals, comments } = scanCode(masked, token, token.name === 'script'));
     } else if (token.kind === 'open' || token.kind === 'void') {
+      // In a tag, the strings are its quoted attribute values.
       literals = [...masked.slice(token.start, token.end).matchAll(/"[^"]*"|'[^']*'/g)].map((m) => ({
         start: token.start + m.index,
         end: token.start + m.index + m[0].length,
@@ -66,22 +86,27 @@ export function detectBackslashes(
       continue;
     }
     for (const offset of singleBackslashes(source, masked, token)) {
+      // One at the end of a line is left for step 2.
       if (masked[offset + 1] !== '\n' && !findRange(comments, offset)) {
+        // Group by string and line, or by itself when it is not in a string.
         add(`${findRange(literals, offset)?.start ?? offset}:${lineAtOffset(source, offset)}`, offset);
       }
     }
   }
+  // 2. Backslashes that end a line, which do harm anywhere in the template.
   for (const offset of singleBackslashes(source, masked, { start: 0, end: masked.length })) {
     if (masked[offset + 1] === '\n') {
       add(`end:${offset}`, offset);
     }
   }
 
+  // 3. Turn each group into an issue that runs from its first backslash to its last.
   return [...groups.values()]
     .map((offsets) => ({
       offsets,
       line: lineAtOffset(source, offsets[0]),
       start: offsets[0],
+      // Include the escaped character, but not a line break.
       end: offsets[offsets.length - 1] + (source[offsets[0] + 1] === '\n' ? 1 : 2),
       escape: source.slice(offsets[0], offsets[0] + 2).trimEnd(),
       endsLine: source[offsets[0] + 1] === '\n',
@@ -94,6 +119,12 @@ export const backslashRule: DiagnosticRule = {
   code: CODE_BACKSLASH,
   setting: 'backslashes',
   defaultLevel: 'warning',
+  /**
+   * Reports the backslashes that SilverStripe would remove or fail on.
+   *
+   * @param {RuleCollectContext} context - The document and where to put the results.
+   * @returns {void} Nothing; problems are pushed to `out`.
+   */
   collect({ source, document, ignoreMap, out }) {
     for (const { start, end, escape, endsLine } of detectBackslashes(source, ignoreMap)) {
       out.push({
@@ -111,11 +142,21 @@ export const backslashRule: DiagnosticRule = {
   },
 };
 
+/**
+ * Finds backslashes that are neither doubled nor there to print template syntax.
+ *
+ * @param {string} source - Text of the template.
+ * @param {string} masked - The same text with SilverStripe syntax blanked.
+ * @param {Range} range - Where to look.
+ * @returns {Generator<number>} The offset of each one, in order.
+ */
 function* singleBackslashes(source: string, masked: string, { start, end }: Range): Generator<number> {
   for (let i = start; i < end; i += 1) {
     if (masked[i] !== '\\') {
       continue;
     }
+    // The regex is sticky, so this tests for `\$Foo` and the like exactly here.  It reads
+    // `source` because `$Foo` and `<%` are blank in `masked`.
     INTENDED_RE.lastIndex = i;
     if (masked[i + 1] !== '\\' && i + 1 < masked.length && !INTENDED_RE.test(source)) {
       yield i;

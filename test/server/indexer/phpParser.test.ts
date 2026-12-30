@@ -10,10 +10,23 @@ import { findMember, parseConfigExtensions } from '../../../src/server/features/
 import { parsePhp, type PhpMember } from '../../../src/server/features/indexer/phpParser';
 
 const SITE = path.join(__dirname, '..', '..', '..', '..', 'test', 'fixtures', 'site');
+/**
+ * Parses a PHP file of the fixture site.
+ *
+ * @param {string} file - Path below the site.
+ * @returns {PhpClass[]} Its classes.
+ * @throws {Error} If it does not exist.
+ */
 const read = (file: string) => {
   const filePath = path.join(SITE, file);
   return parsePhp(fs.readFileSync(filePath, 'utf-8'), filePath);
 };
+/**
+ * Parses a class with this body.
+ *
+ * @param {string} body - Code between its braces.
+ * @returns {PhpMember} Its first member.
+ */
 const one = (body: string): PhpMember => parsePhp(`<?php\nclass A {\n${body}\n}`, '/A.php')[0].members[0];
 
 describe('parsePhp()', () => {
@@ -21,6 +34,7 @@ describe('parsePhp()', () => {
     const classes = read('app/src/Page.php');
     assert.deepStrictEqual(classes.map((c) => c.fqcn), ['Page']);
     assert.deepStrictEqual(
+      // The file also has members in comments and strings, which are not here.
       classes[0].members.map((m) => m.name),
       ['Title', 'Author', 'Link', 'getSecret', 'Summary']
     );
@@ -89,6 +103,7 @@ describe('parseConfigExtensions()', () => {
       '  extensions:',
       '    - App\\X',
       '    named: App\\Y # why',
+      // Not extensions, so `App\Z` must be left out.
       '  other:',
       '    - App\\Z',
       'App\\B:',

@@ -36,9 +36,18 @@ import {
   includeNameOf,
 } from './includeFile';
 
+/** The parts of the project that are needed here. */
 type Indexes = Pick<Project, 'folders' | 'model' | 'templates'>;
 
-/** The client asks for a name and a folder, then sends `ExtractIncludeRequest`. */
+/**
+ * The client asks for a name and a folder, then sends `ExtractIncludeRequest`.
+ *
+ * @param {TextDocument} document - The template.
+ * @param {CodeActionParams} params - The request, with the selected range.
+ * @param {ExtractIncludeSettings} settings - The project's settings for new includes.
+ * @returns {CodeAction[]} The action, or an empty array when the selection can't be
+ *   extracted or the feature is off.
+ */
 export function getExtractAction(
   document: TextDocument,
   { range }: CodeActionParams,
@@ -58,6 +67,14 @@ export function getExtractAction(
     : [];
 }
 
+/**
+ * Which folders the client offers for the new include, and whether to ask at all.
+ *
+ * @param {string} filePath - Absolute path of the template.
+ * @param {Indexes} project - The project's indexes.
+ * @param {ExtractIncludeSettings} settings - The project's settings for new includes.
+ * @returns {ExtractOptionsResult} The folders and whether to ask.
+ */
 export function getExtractOptions(
   filePath: string,
   { folders, templates }: Indexes,
@@ -65,6 +82,8 @@ export function getExtractOptions(
 ): ExtractOptionsResult {
   const configured = configuredDirectories(filePath, settings, folders);
   const { askForDirectory } = settings;
+  // `always` adds the folders that hold includes already, `never` takes the first
+  // configured one, and otherwise the configured ones are offered.
   const offered =
     askForDirectory === 'always'
       ? [...new Set([...configured, ...existingDirectories(templates)])]
@@ -77,6 +96,20 @@ export function getExtractOptions(
   };
 }
 
+/**
+ * Builds the edit that creates the include and replaces the selection.  An
+ * {@link IncludeError} is something the user can fix, so its message is returned to be
+ * shown.
+ *
+ * @param {TextDocument} document - The template.
+ * @param {string} filePath - Its absolute path.
+ * @param {Omit<ExtractIncludeParams, 'textDocument'>} params - The selected range, and
+ *   the name and folder the user chose.
+ * @param {Indexes} project - The project's indexes.
+ * @param {ExtractIncludeSettings} settings - The project's settings for new includes.
+ * @returns {ExtractIncludeResult} The edit and the new file, or the message to show.
+ * @throws {Error} When something fails that is not an {@link IncludeError}.
+ */
 export function runExtractInclude(
   document: TextDocument,
   filePath: string,
@@ -86,15 +119,19 @@ export function runExtractInclude(
 ): ExtractIncludeResult {
   try {
     const source = document.getText();
+    // Check the selection again, as the document may have changed while the user was
+    // typing a name.
     const selection = extractableRange(source, document.offsetAt(range.start), document.offsetAt(range.end));
     if (!selection) {
       throw new IncludeError('Select whole tags and blocks: every <% if %> or <% loop %> with its closing tag.');
     }
+    // Work out the file and the name to include it by.
     const newPath = path.join(directory, `${formatName(name, settings)}.ss`);
     const includeName = includeNameOf(newPath, settings.nameSeparator);
     if (fs.existsSync(newPath)) {
       throw new IncludeError(`${relativeTo(folders, newPath)} already exists.`);
     }
+    // Split the template in two.
     const { start, end, replacement, content } = extractInclude(
       source,
       filePath,
@@ -104,6 +141,7 @@ export function runExtractInclude(
       settings,
       argumentsGivenTo(filePath, templates)
     );
+    // One edit for both files, so that they change together.
     const uri = URI.file(newPath).toString();
     return {
       uri,
@@ -128,7 +166,16 @@ export function runExtractInclude(
   }
 }
 
-/** Quick fixes for SS_W002: one for each configured `templates` folder. */
+/**
+ * Quick fixes for SS_W002: one for each configured `templates` folder.
+ *
+ * @param {TextDocument} document - The template with the include tag.
+ * @param {string} filePath - Its absolute path.
+ * @param {Diagnostic} diagnostic - The warning, whose range is the name in the tag.
+ * @param {Indexes} project - The project's indexes.
+ * @param {ExtractIncludeSettings} settings - The project's settings for new includes.
+ * @returns {CodeAction[]} One action for each file that could be created.
+ */
 export function getCreateIncludeActions(
   document: TextDocument,
   filePath: string,
@@ -136,12 +183,15 @@ export function getCreateIncludeActions(
   { folders }: Indexes,
   settings: ExtractIncludeSettings
 ): CodeAction[] {
+  // Read the name and arguments from the tag.  The arguments can go in the new file's
+  // header.
   const name = document.getText(diagnostic.range);
   const offset = document.offsetAt(diagnostic.range.start);
   const tag = scanTags(document.getText()).find((t) => t.start < offset && t.end > offset);
   const args = [...(tag?.args ?? '').matchAll(/(\w+)\s*=/g)].map((m) => ({ name: m[1], type: '' }));
   const eol = document.getText().includes('\r\n') ? '\r\n' : '\n';
 
+  // The first configured folder is the preferred one.
   const files = filesForInclude(name, configuredDirectories(filePath, settings, folders)).filter((f) => !fs.existsSync(f));
   return files.map((file, i) => {
     const uri = URI.file(file).toString();
@@ -156,6 +206,14 @@ export function getCreateIncludeActions(
   });
 }
 
+/**
+ * Names of the arguments that other templates pass when including this one.
+ *
+ * @param {string} filePath - Absolute path of the template.
+ * @param {Project['templates']} templates - The project's templates.
+ * @returns {Set<string>} The names, which are empty for a template that is not included
+ *   anywhere.
+ */
 function argumentsGivenTo(filePath: string, templates: Project['templates']): Set<string> {
   const name = includedAs(filePath);
   const sites = name === null ? [] : templates.includeSites(name);
@@ -167,6 +225,14 @@ function argumentsGivenTo(filePath: string, templates: Project['templates']): Se
   );
 }
 
+/**
+ * Edits that create a file and fill it.  Never overwrites an existing one.
+ *
+ * @param {string} uri - URI of the new file.
+ * @param {string} content - Its text.  May be empty.
+ * @returns {NonNullable<WorkspaceEdit['documentChanges']>} The steps, to put in a
+ *   workspace edit.
+ */
 function createFile(uri: string, content: string): NonNullable<WorkspaceEdit['documentChanges']> {
   const start = { line: 0, character: 0 };
   return [
@@ -177,6 +243,13 @@ function createFile(uri: string, content: string): NonNullable<WorkspaceEdit['do
   ];
 }
 
+/**
+ * A path as shown to the user: below its workspace folder, with `/`.
+ *
+ * @param {readonly string[]} folders - Absolute paths of the workspace folders.
+ * @param {string} target - Absolute path of the file or folder.
+ * @returns {string} The short path, or the full one when it is outside every folder.
+ */
 function relativeTo(folders: readonly string[], target: string): string {
   const folder = folders.find((f) => target.startsWith(f + path.sep));
   return folder ? path.relative(folder, target).split(path.sep).join('/') : target;

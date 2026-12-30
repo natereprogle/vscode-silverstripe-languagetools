@@ -7,7 +7,12 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 
 import { getLinkedTags } from '../../../src/server/features/embedded/linkedTags';
 
-/** The text with linked names in brackets, for the cursor at `|`. */
+/**
+ * The text with linked names in brackets, for the cursor at `|`.
+ *
+ * @param {string} text - Source with `|` at the cursor.
+ * @returns {string | null} The marked source, or null when nothing is linked.
+ */
 function linked(text: string): string | null {
   const offset = text.indexOf('|');
   const document = TextDocument.create('file:///a.ss', 'silverstripe', 1, text.replace('|', ''));

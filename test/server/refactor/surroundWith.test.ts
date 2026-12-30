@@ -7,20 +7,37 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 
 import { getSurroundActions } from '../../../src/server/features/refactor/surroundWith';
 
+/**
+ * What the lightbulb offers for a selection.
+ *
+ * @param {string} marked - Source with the selection between `[[` and `]]`.
+ * @returns {{ document: TextDocument; found: CodeAction[]; }} The document and the
+ *   entries.
+ */
 function actions(marked: string) {
   const from = marked.indexOf('[[');
+  // Two less, because `[[` is removed.
   const to = marked.indexOf(']]') - 2;
   const document = TextDocument.create('file:///t.ss', 'silverstripe', 1, marked.replace('[[', '').replace(']]', ''));
   const range = { start: document.positionAt(from), end: document.positionAt(to) };
   return { document, found: getSurroundActions(document, range) };
 }
 
-/** The document afterwards, with two spaces for each level. */
+/**
+ * The document afterwards, with two spaces for each level.
+ *
+ * @param {string} marked - Source with the selection marked.
+ * @param {string} keyword - The block to put around it.
+ * @returns {string} The source.
+ * @throws {AssertionError} If that block is not offered.
+ */
 function surround(marked: string, keyword = 'if'): string {
   const { document, found } = actions(marked);
   const action = found.find((a) => a.title === `Surround with <% ${keyword} %>`);
   assert.ok(action, `${keyword} was not offered for ${marked}`);
   const [, range, parts] = action.command!.arguments!;
+  // Does what the editor does with a snippet: joins the parts with its own indentation,
+  // keeps the default text of a placeholder, and removes escapes.
   const text = (parts as string[])
     .join('  ')
     .replace(/\$\{1:((?:\\.|[^}])*)\}|\$0/g, '$1')
@@ -28,6 +45,12 @@ function surround(marked: string, keyword = 'if'): string {
   return TextDocument.applyEdits(document, [{ range, newText: text }]);
 }
 
+/**
+ * The blocks on offer for a selection.
+ *
+ * @param {string} marked - Source with the selection marked.
+ * @returns {string[]} Their keywords.
+ */
 const offered = (marked: string): string[] => actions(marked).found.map((a) => /<% (\w+)/.exec(a.title)![1]);
 
 describe('surround with', () => {

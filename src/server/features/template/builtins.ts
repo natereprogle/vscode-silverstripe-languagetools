@@ -6,13 +6,17 @@
  * `BasicIteratorSupport`).
  */
 
+/** A variable that exists without being declared by any class of the project. */
 export interface BuiltinVariable {
+  /** As written in a template, without the `$`. */
   name: string;
+  /** Short description for completion and hover. */
   detail: string;
   /** Class of the value, when it is an object. */
   type?: string;
 }
 
+/** Available at the top of every scope, whatever the current item is. */
 export const GLOBAL_VARIABLES: readonly BuiltinVariable[] = [
   { name: 'CurrentMember', detail: 'The logged-in member, if any', type: 'SilverStripe\\Security\\Member' },
   { name: 'SiteConfig', detail: 'Site-wide settings', type: 'SilverStripe\\SiteConfig\\SiteConfig' },

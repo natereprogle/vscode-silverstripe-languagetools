@@ -23,15 +23,20 @@ import { emptyIgnoreMap, isIgnored, type IgnoreMap } from './ignoreDirectives';
 import type { DiagnosticRule } from './types';
 import { closest } from './unknownVariableRule';
 
+/** Diagnostic code of this rule. */
 export const CODE_UNUSED_ARGUMENT = 'SS_W006';
 
+/** An argument that the included template never reads. */
 export interface UnusedArgumentIssue {
+  /** Name of the included template. */
   include: string;
+  /** Name of the argument. */
   name: string;
   start: number;
   end: number;
   /** What to delete to remove it, with its comma. */
   removal: { start: number; end: number };
+  /** A similar name that the template reads and is not given. */
   suggestion?: string;
 }
 
@@ -42,12 +47,21 @@ export interface UnusedArgumentData {
   removal: Range;
 }
 
+/**
+ * Finds the arguments that make no difference to the include they are given to.
+ *
+ * @param {string} source - Text of the template that has the includes.
+ * @param {Pick<TemplateIndex, 'findIncludes'>} templates - Finds the included files.
+ * @param {IgnoreMap} ignoreMap - Lines on which nothing should be reported.
+ * @returns {UnusedArgumentIssue[]} The issues, in document order.
+ */
 export function detectUnusedArguments(
   source: string,
   templates: Pick<TemplateIndex, 'findIncludes'>,
   ignoreMap: IgnoreMap = emptyIgnoreMap()
 ): UnusedArgumentIssue[] {
   return scanTags(source).flatMap((tag) => {
+    // Only includes that pass something are of interest.
     const parsed = tag.keyword === 'include' ? includeArguments(tag) : null;
     if (!parsed || parsed.arguments.length === 0) {
       return [];
@@ -56,12 +70,14 @@ export function detectUnusedArguments(
     if (files.length === 0) {
       return []; // SS_W002 reports that.
     }
+    // A name that any of the files reads is in use.
     const used = new Set(files.flatMap(namesIn));
     const passed = parsed.arguments;
     return passed.flatMap(({ name, start, end, valueEnd }, i) => {
       if (used.has(name) || isIgnored(lineAtOffset(source, start), ignoreMap)) {
         return [];
       }
+      // Suggest only names that the include reads and that are not passed already.
       const free = files
         .flatMap((f) => variablesUsed(f.text))
         .filter((n) => !passed.some((a) => a.name === n));
@@ -70,6 +86,7 @@ export function detectUnusedArguments(
         name,
         start,
         end,
+        // Take the comma before it along, or the one after it for the first argument.
         removal: i > 0 ? { start: passed[i - 1].valueEnd, end: valueEnd } : { start, end: passed[1]?.start ?? valueEnd },
         suggestion: closest(name, free),
       };
@@ -77,7 +94,12 @@ export function detectUnusedArguments(
   });
 }
 
-/** Every name the template could read, including those it only declares. */
+/**
+ * Every name the template could read, including those it only declares.
+ *
+ * @param {TemplateFile} template - The included template.
+ * @returns {string[]} The names, which may repeat.
+ */
 function namesIn({ text, filePath }: TemplateFile): string[] {
   const tags = scanTags(text);
   return [
@@ -92,7 +114,21 @@ export const unusedArgumentRule: DiagnosticRule = {
   code: CODE_UNUSED_ARGUMENT,
   setting: 'unusedArguments',
   defaultLevel: 'warning',
+  /**
+   * Reports arguments that are never read.
+   *
+   * @param {RuleCollectContext} context - The document, the project and where to put the
+   *   results.
+   * @returns {void} Nothing; warnings are pushed to `out`.
+   */
   collect({ source, document, ignoreMap, out, project: { templates } }) {
+    /**
+     * Converts offsets to an LSP range.
+     *
+     * @param {{ start: number; end: number }} span - Where it starts and ends in the
+     *   document.
+     * @returns {Range} The same span as lines and characters.
+     */
     const range = ({ start, end }: { start: number; end: number }): Range => ({
       start: document.positionAt(start),
       end: document.positionAt(end),

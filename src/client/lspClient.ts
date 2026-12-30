@@ -19,9 +19,10 @@
  *     developer can attach a debugger to the spawned server when the
  *     extension is launched in debug mode.
  *
- *   • `documentSelector` — only `.ss` files trigger LSP requests; HTML /
- *     PHP files are untouched by the language client itself.  The
- *     server still indexes PHP because the client watches `*.php`
+ *   • `documentSelector` — only `.ss` files trigger LSP requests by
+ *     default.  For PHP files the server registers the few features
+ *     that concern templates itself: see `registerPhp()` in
+ *     `server.ts`.  It indexes PHP because the client watches `*.php`
  *     through `synchronize.fileEvents` and the server reacts to the
  *     resulting file-change notifications.
  *
@@ -49,10 +50,17 @@ import { SILVERSTRIPE_LANGUAGE_ID } from '../shared/constants';
 /**
  * Boot the LSP client and start the server.  The extension keeps a single
  * instance for its lifetime; nothing here is reentrant.
+ *
+ * The caller starts the client, by calling `start()` on what this returns.
+ *
+ * @param {vscode.ExtensionContext} context - The extension's context, for paths and for
+ *   what to dispose of.
+ * @returns {LanguageClient} The client, not started yet.
  */
 export function createLanguageClient(context: vscode.ExtensionContext): LanguageClient {
   const serverModule = context.asAbsolutePath(path.join('dist', 'server', 'server.js'));
 
+  // `debug` is used instead of `run` when the extension is being debugged.
   const serverOptions: ServerOptions = {
     run: {
       module: serverModule,
@@ -68,7 +76,9 @@ export function createLanguageClient(context: vscode.ExtensionContext): Language
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ scheme: 'file', language: SILVERSTRIPE_LANGUAGE_ID }],
     synchronize: {
+      // The server is told when any of these settings change.
       configurationSection: ['silverstripe', 'html.autoClosingTags'],
+      // Files the server has to know about although nobody has them open.
       fileEvents: [
         vscode.workspace.createFileSystemWatcher('**/*.{php,ss}'),
         vscode.workspace.createFileSystemWatcher('**/_config/**/*.{yml,yaml}'),
@@ -78,6 +88,7 @@ export function createLanguageClient(context: vscode.ExtensionContext): Language
       ],
     },
     middleware: {
+      // Functions, because `client` is only assigned further down.
       ...createScriptMiddleware(context, () => client),
       ...createAutoCloseMiddleware(() => client),
     },

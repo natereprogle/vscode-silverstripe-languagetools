@@ -23,6 +23,13 @@ import { getTemplateMap } from '../../../src/server/features/silverstripe/templa
 import { at, indexSite, open, SITE } from '../site';
 
 const PAGE = 'app/templates/Page.ss';
+/**
+ * Text of a file in the fixture site.
+ *
+ * @param {string} file - Path below the site.
+ * @returns {string} Its text.
+ * @throws {Error} If it does not exist.
+ */
 const read = (file: string): string => fs.readFileSync(path.join(SITE, file), 'utf-8');
 
 describe('project insights', () => {
@@ -32,12 +39,20 @@ describe('project insights', () => {
   });
 
   describe('inlay hints', () => {
-    /** The source with its hints written in. */
+    /**
+     * The source with its hints written in.
+     *
+     * @param {string} source - Template source.
+     * @param {{}} changes - Settings that differ from the defaults.
+     * @param {string} file - Path of the template.
+     * @returns {string} The source as an editor would show it.
+     */
     const hinted = (source: string, changes = {}, file = PAGE): string => {
       const { document, filePath } = open(file, source);
       const range = { start: document.positionAt(0), end: document.positionAt(source.length) };
       const settings = { loops: true, conditions: true, variables: false, ...changes };
       return getInlayHints(document, range, filePath, project, settings)
+        // From the end, so that earlier offsets stay right.
         .reverse()
         .reduce((text, { position, label }) => {
           const offset = document.offsetAt(position);
@@ -86,10 +101,22 @@ describe('project insights', () => {
     });
   });
 
+  /**
+   * Links as text.
+   *
+   * @param {CodeLens[]} lenses - The links.
+   * @returns {string[]} The line, from 1, and title of each.
+   */
   const titles = (lenses: CodeLens[]) => lenses.map((l) => `${l.range.start.line + 1}: ${l.command!.title}`);
 
   describe('links', () => {
     it('shows what renders and includes a template', () => {
+      /**
+       * The links above a template of the site.
+       *
+       * @param {string} file - Path below the site.
+       * @returns {string[]} As {@link titles}.
+       */
       const lenses = (file: string) => {
         const { document, filePath } = open(file, read(file));
         return titles(getTemplateLenses(document, filePath, project));
@@ -102,6 +129,12 @@ describe('project insights', () => {
 
     it('shows where PHP is used, on the lines being edited', () => {
       const file = 'app/src/Model/Person.php';
+      /**
+       * The links in the PHP file when it has this text.
+       *
+       * @param {string} source - Its text, which may be unsaved.
+       * @returns {CodeLens[]} The links.
+       */
       const lensesOf = (source: string) => {
         const { document, filePath } = open(file, source, 'php');
         return getPhpLenses(document, filePath, project);
@@ -114,6 +147,14 @@ describe('project insights', () => {
   });
 
   describe('references', () => {
+    /**
+     * References to what is under the cursor.
+     *
+     * @param {string} file - Path of the template.
+     * @param {string} marked - Source with `|` at the cursor.
+     * @param {Map<string, string>} live - Unsaved text of open templates, by path.
+     * @returns {string[]} Their locations, sorted.
+     */
     const references = (file: string, marked: string, live = new Map<string, string>()): string[] => {
       const { filePath } = open(file, '');
       return findTemplateReferences(marked.replace('|', ''), marked.indexOf('|'), filePath, project, live).map(at).sort();
@@ -156,6 +197,12 @@ describe('project insights', () => {
 
   describe('outline', () => {
     it('nests blocks and includes', () => {
+      /**
+       * The names in an outline, with children in a list after their parent.
+       *
+       * @param {DocumentSymbol[]} symbols - The symbols.
+       * @returns {unknown[]} The nested names.
+       */
       const shape = (symbols: DocumentSymbol[]): unknown[] =>
         symbols.map((s) => (s.children?.length ? [s.name, shape(s.children)] : s.name));
       const { document } = open(PAGE, '<% if $A %><% include B C=1 %><% else %><% loop $D %><% end_loop %><% end_if %><% include E %><% with $F %>');
@@ -167,6 +214,12 @@ describe('project insights', () => {
     });
 
     it('finds templates by name', () => {
+      /**
+       * Templates found by Go to Symbol.
+       *
+       * @param {string} query - What is typed.
+       * @returns {string[]} Their names.
+       */
       const names = (query: string) => getWorkspaceSymbols(query, project.templates).map((s) => s.name);
       assert.deepStrictEqual(names('prsbox'), ['PersonBox']);
       assert.deepStrictEqual(names('App\\Prof'), ['App/ProfileCard']);
@@ -185,6 +238,11 @@ describe('project insights', () => {
 
   it('does not call a template unused when PHP mentions it', async () => {
     const other = await indexSite();
+    /**
+     * Templates that the map calls unused.
+     *
+     * @returns {string[]} Their names.
+     */
     const unused = () => getTemplateMap(other).templates.filter((t) => t.isUnused).map((t) => t.name);
     other.templates.set(path.join(SITE, 'app/templates/Email/Welcome.ss'), '');
     assert.deepStrictEqual(unused(), ['Email/Welcome', 'Footer']);
@@ -193,6 +251,12 @@ describe('project insights', () => {
   });
 
   describe('translations', () => {
+    /**
+     * What is offered at the cursor in the page.
+     *
+     * @param {string} marked - Source with `|` at the cursor.
+     * @returns {CompletionItem[]} The items, or an empty list.
+     */
     const complete = (marked: string) => {
       const { document, filePath } = open(PAGE, marked.replace('|', ''));
       return provideSilverStripeCompletions(document, document.positionAt(marked.indexOf('|')), filePath, project)?.items ?? [];
@@ -211,6 +275,13 @@ describe('project insights', () => {
     });
 
     it('goes to the key', () => {
+      /**
+       * Where a translation key leads to.
+       *
+       * @param {string} source - Template source with the key at offset 8.
+       * @param {string} locale - The preferred language.
+       * @returns {string[]} The locations.
+       */
       const go = (source: string, locale?: string) =>
         findDefinitions(source, 8, path.join(SITE, PAGE), project, locale).map(at);
       assert.deepStrictEqual(go('<%t Page.GREETING %>'), ['app/lang/en.yml:3']);
@@ -227,6 +298,7 @@ describe('project insights', () => {
       for (const marked of ['<% | %>', '<% t| %>', '<%t|']) {
         const item = complete(marked).find((i) => i.label === 't')!;
         const edit = item.textEdit as { range: { start: { character: number } }; newText: string };
+        // Right after `<%`, so that a space already typed is replaced.
         assert.strictEqual(edit.range.start.character, 2, marked);
         assert.match(edit.newText, /^t /);
       }

@@ -51,28 +51,50 @@ import { htmlMode } from './htmlMode';
 import { cssMode } from './cssMode';
 import { jsMode } from './jsMode';
 
+/**
+ * What each embedded language must provide.  Positions are the same in the virtual
+ * document as in the template.
+ */
 export interface EmbeddedService {
   /** Stable identifier of this mode, e.g. `'html'`. */
   id: HostLanguageMode;
+  /**
+   * Completions at a position.
+   *
+   * @param {TextDocument} virtualDocument - The template with other languages blanked.
+   * @param {Position} position - The cursor.
+   * @returns {CompletionItem[] | CompletionList | null} The completions, or null.
+   */
   doComplete(
     virtualDocument: TextDocument,
     position: Position
   ): CompletionItem[] | CompletionList | null;
+  /**
+   * Hover at a position.
+   *
+   * @param {TextDocument} virtualDocument - The template with other languages blanked.
+   * @param {Position} position - The mouse position.
+   * @returns {Hover | null} What to show, or null.
+   */
   doHover(virtualDocument: TextDocument, position: Position): Hover | null;
 }
 
+/** The service that answers for each language. */
 const services: Record<HostLanguageMode, EmbeddedService> = {
   html: htmlMode,
   css: cssMode,
   javascript: jsMode,
 };
 
+/** Virtual documents only exist in memory; the URI just tells them apart. */
 const VIRTUAL_URI_PREFIX = 'silverstripe-embedded://';
+/** File extension of each language's virtual documents. */
 const VIRTUAL_EXT: Record<HostLanguageMode, string> = {
   html: '.html',
   css: '.css',
   javascript: '.js',
 };
+/** Language ID of each language's virtual documents. */
 const VIRTUAL_LANGUAGE_ID: Record<HostLanguageMode, string> = {
   html: 'html',
   css: 'css',
@@ -81,6 +103,11 @@ const VIRTUAL_LANGUAGE_ID: Record<HostLanguageMode, string> = {
 
 /**
  * Determine the {@link EmbeddedLanguageMode} at `position` in `document`.
+ *
+ * @param {TextDocument} document - The template.
+ * @param {Position} position - The cursor.
+ * @returns {EmbeddedLanguageMode} The language there, or whether it is in a SilverStripe
+ *   tag or comment.
  */
 export function getModeAt(
   document: TextDocument,
@@ -93,6 +120,11 @@ export function getModeAt(
  * Build a virtual {@link TextDocument} matching the given embedded host
  * language.  Offsets / positions remain identical to the original document
  * because the masking strategy preserves character counts.
+ *
+ * @param {TextDocument} document - The template.
+ * @param {HostLanguageMode} mode - The language to keep.
+ * @returns {TextDocument} A new document in that language, with the same version as the
+ *   template.
  */
 export function buildVirtualDocument(
   document: TextDocument,
@@ -111,6 +143,12 @@ export function buildVirtualDocument(
   );
 }
 
+/**
+ * The service for a language.
+ *
+ * @param {HostLanguageMode} mode - The language at the cursor.
+ * @returns {EmbeddedService} Its completion and hover.
+ */
 export function getEmbeddedService(
   mode: HostLanguageMode
 ): EmbeddedService {

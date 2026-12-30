@@ -48,6 +48,7 @@ describe('ignoreDirectives', () => {
     ].join('\n');
     const map = buildIgnoreMapFromSource(src);
     assert.strictEqual(map.disableRanges.length, 1);
+    // The lines of the two directives themselves.
     assert.deepStrictEqual(map.disableRanges[0], [1, 3]);
   });
 

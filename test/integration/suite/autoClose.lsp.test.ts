@@ -11,6 +11,7 @@ import {
   type AutoCloseTagResult,
 } from '../../../src/shared/protocol';
 
+// Not on disk; the server only knows what it is sent.
 const URI = 'file:///test/autoclose.ss';
 
 describe('LSP integration: autoCloseTag', function () {

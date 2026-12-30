@@ -9,6 +9,7 @@ import { detectUnresolvedIncludes } from '../../../src/server/features/diagnosti
 
 describe('detectUnresolvedIncludes()', () => {
   it('reports the name and position of a missing include', () => {
+    // The callback says whether an include exists.
     const [issue, ...rest] = detectUnresolvedIncludes('<p/>\n<% include NoSuch A=1 %>', () => false);
     assert.deepStrictEqual(issue, { templateName: 'NoSuch', line: 1, offset: 16 });
     assert.deepStrictEqual(rest, []);

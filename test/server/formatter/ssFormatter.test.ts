@@ -263,6 +263,7 @@ describe('format() pipeline', () => {
     );
   });
 
+  // Lines before and after formatting.
   const cases: Record<string, [string[], string[]]> = {
     'keeps attribute conditionals inline while splitting blocks around them': [
       ['<% if $A %><div class="<% if $B %>x<% end_if %>">hi</div><% end_if %>', '<p>after</p>'],

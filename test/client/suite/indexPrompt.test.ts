@@ -13,8 +13,15 @@ const { Global, Workspace } = vscode.ConfigurationTarget;
 describe('indexing prompt', function () {
   this.timeout(30_000);
 
+  // Replaced during these tests, because nobody is there to press a button.
   const original = vscode.window.showInformationMessage;
   let messages: string[] = [];
+  /**
+   * Answers every message from now on, and starts a new list of `messages`.
+   *
+   * @param {string} answer - The button to press, or undefined to close the message.
+   * @returns {void} Nothing.
+   */
   const answerWith = (answer?: string): void => {
     messages = [];
     vscode.window.showInformationMessage = ((message: string) => {
@@ -22,13 +29,29 @@ describe('indexing prompt', function () {
       return Promise.resolve(answer);
     }) as typeof original;
   };
+  /**
+   * Where `index.enabled` is set, and to what.
+   *
+   * @returns {ReturnType<vscode.WorkspaceConfiguration['inspect']>}
+   *   Its values at each level, or undefined when the setting is unknown.
+   */
   const setting = () => vscode.workspace.getConfiguration('silverstripe').inspect('index.enabled');
+  /**
+   * Removes `index.enabled` from the user and workspace settings.
+   *
+   * @returns {Promise<void>} Resolves once both are saved.
+   */
   const reset = async (): Promise<void> => {
     for (const target of [Global, Workspace]) {
       await vscode.workspace.getConfiguration('silverstripe').update('index.enabled', undefined, target);
     }
   };
-  /** How many places `$Title` in the page template is found. */
+  /**
+   * How many places `$Title` in the page template is found.
+   *
+   * @returns {Promise<number>} The number of definitions, which is zero while nothing is
+   *   indexed.
+   */
   const found = async (): Promise<number> => {
     const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
     const uri = vscode.Uri.file(path.join(root, 'app/templates/Layout/Page.ss'));
@@ -38,6 +61,13 @@ describe('indexing prompt', function () {
       await vscode.commands.executeCommand<unknown[]>('vscode.executeDefinitionProvider', uri, position)
     ).length;
   };
+  /**
+   * Waits until `$Title` can, or can no longer, be found.
+   *
+   * @param {boolean} expected - Whether it should be found.
+   * @returns {Promise<void>} Resolves once it is as expected.
+   * @throws {AssertionError} If it is still not after about three seconds.
+   */
   const waitUntilFound = async (expected: boolean): Promise<void> => {
     for (let i = 0; i < 60 && (await found()) > 0 !== expected; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -84,6 +114,7 @@ describe('indexing prompt', function () {
   it('is offered by the re-index command when indexing is off', async () => {
     answerWith('Enable');
     await vscode.commands.executeCommand('silverstripe.reindexProject');
+    // First the question, then the result.
     assert.match(messages[0], /turned off/);
     assert.match(messages[1], /indexed [1-9]\d* classes/);
     assert.ok((await found()) > 0);

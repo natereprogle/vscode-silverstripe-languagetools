@@ -31,6 +31,7 @@ import {
   type Diagnostic,
 } from 'vscode-languageserver-protocol/node';
 
+// A running server.  `diagnostics` holds the latest ones it published for each URI.
 export interface LspHandle {
   connection: ProtocolConnection;
   diagnostics: Map<string, Diagnostic[]>;
@@ -41,7 +42,16 @@ export interface LspHandle {
 // The compiled server bundle lives at `<project>/dist/server/server.js`.
 const SERVER_PATH = path.resolve(__dirname, '..', '..', '..', '..', 'dist', 'server', 'server.js');
 
-/** Start a server.  `folder` is opened as the workspace, `settings` is `silverstripe.*`. */
+/**
+ * Start a server and complete the handshake with it.
+ *
+ * @param {string} folder - Opened as the workspace.  Without it, no folder is open.
+ * @param {object} settings - Its `silverstripe.*` settings.  Without it, the client says
+ *   it has
+ * none to give.
+ * @returns {Promise<LspHandle>} The connection, the diagnostics received so far, and a
+ *   way to stop the server.
+ */
 export async function startServer(folder?: string, settings?: object): Promise<LspHandle> {
   const child = cp.spawn(process.execPath, [SERVER_PATH, '--stdio'], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -65,6 +75,7 @@ export async function startServer(folder?: string, settings?: object): Promise<L
     }
   );
 
+  // The server asks for several sections at once; each gets the same object.
   connection.onRequest(ConfigurationRequest.type, ({ items }) => items.map(() => settings));
   connection.listen();
 
@@ -89,6 +100,11 @@ export async function startServer(folder?: string, settings?: object): Promise<L
   return {
     connection,
     diagnostics,
+    /**
+     * Asks the server to stop, then makes sure that it has.
+     *
+     * @returns {Promise<void>} Resolves once the process has been told to end.
+     */
     async shutdown() {
       try {
         await connection.sendRequest(ShutdownRequest.type);
@@ -107,6 +123,12 @@ export async function startServer(folder?: string, settings?: object): Promise<L
 
 /**
  * Open a document on the server and wait briefly for diagnostics.
+ *
+ * @param {LspHandle} handle - The server.
+ * @param {string} uri - URI of the document, which need not exist on disk.
+ * @param {string} text - Its contents.
+ * @param {string} languageId - Its language, `silverstripe` or `php`.
+ * @returns {Promise<void>} Resolves after the wait.
  */
 export async function openDocument(
   handle: LspHandle,
@@ -120,6 +142,15 @@ export async function openDocument(
   await sleep(120);
 }
 
+/**
+ * Replace the text of an open document and wait briefly for diagnostics.
+ *
+ * @param {LspHandle} handle - The server.
+ * @param {string} uri - URI of the document.
+ * @param {string} text - Its new contents.
+ * @param {number} version - Its new version, higher than the last.
+ * @returns {Promise<void>} Resolves after the wait.
+ */
 export async function changeDocument(
   handle: LspHandle,
   uri: string,
@@ -133,6 +164,13 @@ export async function changeDocument(
   await sleep(80);
 }
 
+/**
+ * Close a document on the server.
+ *
+ * @param {LspHandle} handle - The server.
+ * @param {string} uri - URI of the document.
+ * @returns {Promise<void>} Resolves once the message is sent.
+ */
 export async function closeDocument(
   handle: LspHandle,
   uri: string
@@ -149,6 +187,12 @@ export {
   CodeActionRequest,
 };
 
+/**
+ * Waits for a while.
+ *
+ * @param {number} ms - Milliseconds.
+ * @returns {Promise<void>} Resolves after that time.
+ */
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

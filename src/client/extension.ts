@@ -49,25 +49,37 @@ import { registerTrace } from './trace';
 import { announceUpdate, registerWhatsNew } from './whatsNew';
 import { logError, logInfo } from './logger';
 
+/** The running client, kept so that it can be stopped. */
 let client: LanguageClient | null = null;
 
+/**
+ * Called by VS Code when the extension is first needed. Failures are logged and shown to
+ * the user.
+ *
+ * @param {vscode.ExtensionContext} context - Supplied by VS Code. Holds paths, stored
+ *   state, and what to dispose of.
+ * @returns {Promise<void>} When the language server is running, or has failed to start.
+ */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   logInfo('Activating SilverStripe extension.', {
     extensionPath: context.extensionPath,
   });
 
+  // Before the server, so that the page works even when that fails to start.
   registerWhatsNew(context);
   void announceUpdate(context);
 
   try {
     client = createLanguageClient(context);
 
+    // Everything that uses the client is registered before it starts.
     registerCommands(context, client);
     registerIncludes(context, client);
     registerRelated(context, client);
     registerSurround(context, client);
     registerTemplateMap(context, client);
 
+    // What comes next needs a running server.
     await client.start();
     registerTrace(context, client);
     logInfo('SilverStripe language server started.');
@@ -80,7 +92,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 }
 
+/**
+ * Called by VS Code when the extension is turned off or the window closes.
+ *
+ * @returns {Promise<void>} When the server has stopped.  A failure is only logged.
+ */
 export async function deactivate(): Promise<void> {
+  // Activation failed before there was a client.
   if (!client) {
     return;
   }

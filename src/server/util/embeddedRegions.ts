@@ -36,6 +36,11 @@ type SilverStripeState = 'html' | 'silverstripe' | 'silverstripe-comment';
 /** Languages that have a dedicated embedded language service in the LSP. */
 export type HostLanguageMode = 'html' | 'css' | 'javascript';
 
+/**
+ * Shared and global, so `lastIndex` must be reset before each use.
+ *
+ * Matches an opening or closing tag. Group 1 is its name.
+ */
 const EMBEDDED_TAG_PATTERN = /<\/?(script|style)\b[^>]*>/gi;
 
 /**
@@ -47,6 +52,11 @@ const EMBEDDED_TAG_PATTERN = /<\/?(script|style)\b[^>]*>/gi;
  *    a real embedded region.
  * 2. Otherwise, scan the SS-masked source for a containing `<script>` /
  *    `<style>` boundary.
+ *
+ * @param {string} source - The template.
+ * @param {number} offset - The offset to look at. Brought within the text if it is
+ *   outside.
+ * @returns {EmbeddedLanguageMode} The language at that offset.
  */
 export function getLanguageModeAtOffset(
   source: string,
@@ -66,16 +76,22 @@ export function getLanguageModeAtOffset(
  *
  * Offsets are preserved so the language services can return ranges that
  * translate one-to-one back into the real document.
+ *
+ * @param {string} source - The template.
+ * @param {HostLanguageMode} language - The language to keep.
+ * @returns {string} The text for that language's service.
  */
 export function buildVirtualDocumentContent(
   source: string,
   language: HostLanguageMode
 ): string {
+  // HTML is all that is left after masking. The others are inside tags.
   const masked = maskSilverStripe(source);
   if (language === 'html') {
     return masked;
   }
 
+  // Start with nothing but blanks, and copy the contents of each matching tag into it.
   const result = createBlankBuffer(masked);
   const targetTag = language === 'css' ? 'style' : 'script';
   let regionStart: number | null = null;
@@ -90,15 +106,18 @@ export function buildVirtualDocumentContent(
     const isClosingTag = tagText.startsWith('</');
     const isSelfClosingTag = tagText.endsWith('/>');
 
+    // A `<style>` is of no interest when looking for scripts, and the other way round.
     if (tagName !== targetTag) {
       continue;
     }
 
+    // The contents start after an opening tag.
     if (!isClosingTag && !isSelfClosingTag) {
       regionStart = tagEnd;
       continue;
     }
 
+    // And end before its closing tag.
     if (isClosingTag && regionStart !== null) {
       copyRange(masked, result, regionStart, tagStart);
       regionStart = null;
@@ -118,14 +137,19 @@ export function buildVirtualDocumentContent(
  * keeping `\n`, `\r`, and `\t` intact (so line / column numbers do not
  * shift).  Useful for any consumer that needs to scan for HTML / CSS / JS
  * structure without being confused by SilverStripe syntax.
+ *
+ * @param {string} source - The template.
+ * @returns {string} A text of the same length, with blanks for SilverStripe.
  */
 export function maskSilverStripe(source: string): string {
+  // Go through the text once, always knowing what the current character is part of.
   let result = '';
   let index = 0;
   let state: SilverStripeState = 'html';
 
   while (index < source.length) {
     if (state === 'html') {
+      // A comment starts with `<%` too, so check for it first.
       if (source.startsWith('<%--', index)) {
         result += '    ';
         state = 'silverstripe-comment';
@@ -171,6 +195,13 @@ export function maskSilverStripe(source: string): string {
 
 // ─── internals ───────────────────────────────────────────────────────────────
 
+/**
+ * The same scan as {@link maskSilverStripe}, stopping at `offset`.
+ *
+ * @param {string} source - The template.
+ * @param {number} offset - Where to stop.
+ * @returns {SilverStripeState} What the character at `offset` is part of.
+ */
 function getSilverStripeStateAtOffset(
   source: string,
   offset: number
@@ -212,6 +243,14 @@ function getSilverStripeStateAtOffset(
   return state;
 }
 
+/**
+ * Follows `<script>` and `<style>` tags up to `offset`.  Inside such a tag itself, the
+ * language is still HTML.
+ *
+ * @param {string} maskedSource - The template with SilverStripe masked.
+ * @param {number} offset - The offset to look at.
+ * @returns {HostLanguageMode} The language at that offset.
+ */
 function getHostLanguageModeAtOffset(
   maskedSource: string,
   offset: number
@@ -223,9 +262,11 @@ function getHostLanguageModeAtOffset(
   while ((match = EMBEDDED_TAG_PATTERN.exec(maskedSource)) !== null) {
     const tagStart = match.index;
     const tagEnd = EMBEDDED_TAG_PATTERN.lastIndex;
+    // Later tags make no difference.
     if (tagStart >= offset) {
       break;
     }
+    // Inside the tag itself.
     if (offset <= tagEnd) {
       return 'html';
     }
@@ -234,6 +275,7 @@ function getHostLanguageModeAtOffset(
     const isClosingTag = tagText.startsWith('</');
     const nextMode: HostLanguageMode =
       tagName === 'style' ? 'css' : 'javascript';
+    // An opening tag starts its language, and the matching closing tag returns to HTML.
     if (!isClosingTag && !tagText.endsWith('/>')) {
       mode = nextMode;
       continue;
@@ -245,17 +287,38 @@ function getHostLanguageModeAtOffset(
   return mode;
 }
 
+/**
+ * A space, except for characters that decide line and column numbers.
+ *
+ * @param {string} character - One character.
+ * @returns {string} The same character, or a space.
+ */
 function blankCharacter(character: string): string {
   return character === '\n' || character === '\r' || character === '\t'
     ? character
     : ' ';
 }
 
+/**
+ * Blanks a text.
+ *
+ * @param {string} source - The text.
+ * @returns {string[]} One entry for each UTF-16 unit, so that offsets still fit.
+ */
 function createBlankBuffer(source: string): string[] {
   // Not `[...source]`, which would count an emoji as one character.
   return source.split('').map(blankCharacter);
 }
 
+/**
+ * Copies part of a text into a buffer, at the same offsets.
+ *
+ * @param {string} source - The text to copy from.
+ * @param {string[]} buffer - The buffer, which is changed.
+ * @param {number} start - Where to start.
+ * @param {number} end - Where to stop, not included.
+ * @returns {void} Nothing.
+ */
 function copyRange(
   source: string,
   buffer: string[],
@@ -267,6 +330,14 @@ function copyRange(
   }
 }
 
+/**
+ * Brings an offset within a text.
+ *
+ * @param {string} source - The text.
+ * @param {number} offset - Any number.
+ * @returns {number} The nearest offset that exists, where the end of the text counts as
+ *   one.
+ */
 function clampOffset(source: string, offset: number): number {
   return Math.max(0, Math.min(offset, source.length));
 }

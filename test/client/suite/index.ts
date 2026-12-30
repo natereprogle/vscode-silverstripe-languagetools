@@ -6,6 +6,12 @@ import * as path from 'path';
 import * as fs from 'fs';
 import Mocha from 'mocha';
 
+/**
+ * Runs every `.test.js` file next to this one.  VS Code calls this by name.
+ *
+ * @returns {Promise<void>} Resolves when all tests pass.
+ * @throws {Error} Rejects with it if any test fails or the files cannot be read.
+ */
 export function run(): Promise<void> {
   const mocha = new Mocha({
     ui: 'bdd',

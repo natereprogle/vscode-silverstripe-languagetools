@@ -32,6 +32,7 @@ import {
 } from '../../../src/shared/protocol';
 import { CompletionRequest, openDocument, startServer, type LspHandle } from './lspClient';
 
+// From the compiled file in `out-test/test/integration/suite` back to the sources.
 const FIXTURE = path.join(__dirname, '..', '..', '..', '..', 'test', 'fixtures', 'site');
 
 describe('LSP integration: project index', function () {
@@ -41,6 +42,7 @@ describe('LSP integration: project index', function () {
   let handle: LspHandle;
 
   before(async () => {
+    // The real path, because the temporary folder is a link on macOS.
     site = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ss-site-')));
     fs.cpSync(FIXTURE, site, { recursive: true });
     handle = await startServer(site);
@@ -51,14 +53,31 @@ describe('LSP integration: project index', function () {
     fs.rmSync(site, { recursive: true, force: true });
   });
 
+  /**
+   * The URI of a file in the copied site.
+   *
+   * @param {string} file - Path below the site.
+   * @returns {string} Its URI.
+   */
   const uriOf = (file: string): string => URI.file(path.join(site, file)).toString();
 
+  /**
+   * Tells the server that a file changed on disk, as an editor would.
+   *
+   * @param {string} file - Path below the site.
+   * @param {FileChangeType} type - Whether it was created, changed or deleted.
+   * @returns {Promise<void>} Resolves once the message is sent.
+   */
   const notify = (file: string, type: FileChangeType): Promise<void> =>
     handle.connection.sendNotification(DidChangeWatchedFilesNotification.type, {
       changes: [{ uri: uriOf(file), type }],
     });
 
-  /** Member names offered after `$` in a page template. */
+  /**
+   * Member names offered after `$` in a page template.
+   *
+   * @returns {Promise<string[]>} Their labels.
+   */
   async function pageMembers(): Promise<string[]> {
     const uri = uriOf('app/templates/Layout/Page.ss');
     await openDocument(handle, uri, '$');
@@ -69,6 +88,14 @@ describe('LSP integration: project index', function () {
     return list.items.map((i) => i.label);
   }
 
+  /**
+   * Checks again until something is true, for up to five seconds.
+   *
+   * @param {string} what - What is awaited, for the error message.
+   * @param {() => boolean} check - Whether it has happened.
+   * @returns {Promise<void>} Resolves once it has.
+   * @throws {AssertionError} If it does not happen in time.
+   */
   async function waitFor(what: string, check: () => boolean): Promise<void> {
     const deadline = Date.now() + 5000;
     while (!check()) {
@@ -109,6 +136,11 @@ describe('LSP integration: project index', function () {
   it('re-checks open templates when an include appears and disappears', async () => {
     const uri = uriOf('app/templates/Open.ss');
     const include = 'app/templates/Includes/Later.ss';
+    /**
+     * Codes of the diagnostics on the open template.
+     *
+     * @returns {unknown[]} One for each diagnostic.
+     */
     const codes = (): unknown[] => (handle.diagnostics.get(uri) ?? []).map((d) => d.code);
 
     await openDocument(handle, uri, '<% include Later %>');
@@ -124,6 +156,7 @@ describe('LSP integration: project index', function () {
   });
 
   it('answers hints, links, references, symbols, the map and extraction', async () => {
+    // One request of each kind.  What they answer in detail is tested without the wire.
     const { connection } = handle;
     const uri = uriOf('app/templates/Page.ss');
     const source = '<% loop $Related %><b>$Title</b><% end_loop %><% include PersonBox %>';
@@ -152,6 +185,7 @@ describe('LSP integration: project index', function () {
     assert.strictEqual(options?.ask, false);
     const result = await connection.sendRequest(ExtractIncludeRequest, {
       textDocument,
+      // `<b>$Title</b>`.
       range: { start: { line: 0, character: 19 }, end: { line: 0, character: 32 } },
       name: 'Bold',
       directory: options!.directories[0].path,
@@ -165,6 +199,11 @@ describe('LSP integration: project index', function () {
     const uri = uriOf('app/src/Fresh.php');
     const line = "  function a() { return $this->renderWith('App/Fresh'); }";
     await openDocument(handle, uri, `<?php\nclass Fresh {\n${line}\n}`, 'php');
+    /**
+     * Codes of the diagnostics on the PHP file.
+     *
+     * @returns {unknown[]} One for each diagnostic.
+     */
     const codes = (): unknown[] => (handle.diagnostics.get(uri) ?? []).map((d) => d.code);
     await waitFor('the missing template warning', () => codes().includes('SS_W007'));
 
@@ -185,6 +224,11 @@ describe('LSP integration: project index', function () {
 
   it('follows language files', async () => {
     const uri = uriOf('app/templates/Translated.ss');
+    /**
+     * Codes of the diagnostics on the template.
+     *
+     * @returns {unknown[]} One for each diagnostic.
+     */
     const codes = (): unknown[] => (handle.diagnostics.get(uri) ?? []).map((d) => d.code);
     await openDocument(handle, uri, '<%t Page.LATER %>');
     await waitFor('the missing key warning', () => codes().includes('SS_W005'));
@@ -209,7 +253,20 @@ describe('LSP integration: ssconfig.json', function () {
     const handle = await startServer(site, {
       diagnostics: { backslashes: 'information', htmlComments: 'warning' },
     });
+    /**
+     * Waits up to two seconds for these diagnostics.
+     *
+     * @param {object} expected - Severity by code: 1 error, 2 warning, 3 information, 4
+     *   hint.
+     * @returns {Promise<void>} Resolves once they match.
+     * @throws {AssertionError} If they do not.
+     */
     const expectLevels = async (expected: object): Promise<void> => {
+      /**
+       * The diagnostics on the template now.
+       *
+       * @returns {object} Severity by code.
+       */
       const read = (): object =>
         Object.fromEntries((handle.diagnostics.get(uri) ?? []).map((d) => [d.code, d.severity]));
       for (let i = 0; i < 100 && JSON.stringify(read()) !== JSON.stringify(expected); i += 1) {
@@ -217,6 +274,12 @@ describe('LSP integration: ssconfig.json', function () {
       }
       assert.deepStrictEqual(read(), expected);
     };
+    /**
+     * Tells the server that `ssconfig.json` changed.
+     *
+     * @param {FileChangeType} type - Whether it was created, changed or deleted.
+     * @returns {Promise<void>} Resolves once the message is sent.
+     */
     const changed = (type: FileChangeType): Promise<void> =>
       handle.connection.sendNotification(DidChangeWatchedFilesNotification.type, {
         changes: [{ uri: URI.file(config).toString(), type }],

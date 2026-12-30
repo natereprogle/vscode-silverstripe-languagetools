@@ -15,7 +15,17 @@ const OPTIONS: FormatterOptions = {
   endWithNewline: true,
 };
 
-/** Formats the lines inside `tag`, returning them without their indentation. */
+/**
+ * Formats the lines inside `tag`, returning them without their indentation.
+ *
+ * @param {string} tag - `script` or `style`.
+ * @param {string[]} lines - Lines of code.
+ * @param {Partial<FormatterOptions>} options - Options that differ from the defaults
+ *   above.
+ * @returns {string[]} The formatted lines.
+ * @throws {AssertionError} If formatting again changes something, or if more than
+ * whitespace changed.
+ */
 function inside(tag: string, lines: string[], options: Partial<FormatterOptions> = {}): string[] {
   const all = { ...OPTIONS, ...options };
   const source = `<${tag}>\n${lines.join('\n')}\n</${tag}>\n`;

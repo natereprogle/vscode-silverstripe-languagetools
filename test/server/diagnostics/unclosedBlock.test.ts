@@ -122,6 +122,8 @@ describe('unclosedBlockRule.detectUnclosedBlocks()', () => {
   });
 
   it('ignores block-tag-looking text inside <script> string literals', () => {
+    // Both tags are live, but they pair up: the first closes line 1, the second is closed
+    // at the end.
     const src = [
       '<% if $X %>',
       '  <script>',

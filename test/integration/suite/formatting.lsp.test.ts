@@ -53,6 +53,7 @@ describe('LSP integration: formatting', function () {
     const lines = formatted.split('\n');
     const barLine = lines.find((l) => l.includes('bar();'));
     assert.ok(barLine, 'expected formatted output to contain "bar();"');
+    // Two levels of code, each four spaces.
     const indent = (barLine!.match(/^ */) ?? [''])[0].length;
     assert.ok(
       indent >= 8,
