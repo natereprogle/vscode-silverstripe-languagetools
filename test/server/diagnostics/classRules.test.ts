@@ -25,13 +25,45 @@ describe('rules that use the PHP index', () => {
     project = await indexSite();
   });
 
+  /**
+   * Diagnostics with one code.
+   *
+   * @param {string} code - The code.
+   * @param {string} source - Template source.
+   * @param {string} file - Path of the template, which decides its class.
+   * @returns {Diagnostic[]} Those diagnostics.
+   */
   const diagnose = (code: string, source: string, file = PAGE): Diagnostic[] =>
     runDiagnostics(open(file, source).document, project).filter((d) => d.code === code);
-  /** The text each diagnostic is on. */
+  /**
+   * The text each diagnostic is on.
+   *
+   * @param {string} code - The code to look for.
+   * @param {string} source - Template source.
+   * @param {string} file - Path of the template.
+   * @returns {string[]} One text for each diagnostic.
+   */
   const found = (code: string, source: string, file = PAGE): string[] =>
     diagnose(code, source, file).map((d) => open(file, source).document.getText(d.range));
+  /**
+   * Adds a PHP file to the index, without writing it to disk.
+   *
+   * @param {string} name - File name without `.php`.
+   * @param {string} body - Code after `<?php`.
+   * @returns {void} Nothing.
+   */
   const addPhp = (name: string, body: string): void =>
     project.php.addFile(path.join(SITE, 'app/src', `${name}.php`), `<?php\n${body}`);
+  /**
+   * Applies a quick fix for the first diagnostic.
+   *
+   * @param {string} code - Code of the diagnostic.
+   * @param {string} source - Template source.
+   * @param {RegExp} title - Matches the title of the fix.
+   * @param {string} file - Path of the template.
+   * @returns {string} The source afterwards.
+   * @throws {AssertionError} If no such fix is offered.
+   */
   const fix = (code: string, source: string, title: RegExp, file = PAGE): string => {
     const { document } = open(file, source);
     const [diagnostic] = diagnose(code, source, file);
@@ -99,6 +131,7 @@ describe('rules that use the PHP index', () => {
     });
 
     it('says nothing when a parent is not indexed', () => {
+      // What `NotIndexed` offers is unknown, so nothing can be said to be missing.
       addPhp('Orphan', 'class Orphan extends \\Vendor\\NotIndexed {}');
       assert.deepStrictEqual(found(CODE, '$Missing', 'app/templates/Orphan.ss'), []);
     });
@@ -135,6 +168,7 @@ describe('rules that use the PHP index', () => {
     });
 
     it('knows arguments are not passed on to nested includes', () => {
+      // `Card` is included by `PersonBox`, which is given `Heading`.
       const card = 'app/templates/Includes/Card.ss';
       const box = path.join(SITE, 'app/templates/Includes/PersonBox.ss');
       project.templates.set(box, '$Heading $Name <% include Card %>');
@@ -167,6 +201,12 @@ describe('rules that use the PHP index', () => {
     });
 
     it('reports fields in scripts without .JS, and adds it', () => {
+      /**
+       * Puts code in a string in a script.
+       *
+       * @param {string} s - What goes between the quotes.
+       * @returns {string} The template source.
+       */
       const script = (s: string): string => `<script>var a = "${s}";</script>`;
       assert.deepStrictEqual(found(CODE, script('$Title')), ['$Title']);
       assert.strictEqual(fix(CODE, script('$Title'), /JS/), script('$Title.JS'));

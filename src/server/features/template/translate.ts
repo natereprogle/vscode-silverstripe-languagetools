@@ -4,7 +4,9 @@
 
 import { scanTags } from '../../util/ssTags';
 
+/** A translation tag.  `start` and `end` are those of the key. */
 export interface TranslateTag {
+  /** E.g. `App\Page.GREETING`. */
   key: string;
   start: number;
   end: number;
@@ -12,9 +14,15 @@ export interface TranslateTag {
   hasDefault: boolean;
 }
 
-/** SilverStripe only accepts `<%t`, with no space before the `t`. */
+/**
+ * SilverStripe only accepts `<%t`, with no space before the `t`.
+ *
+ * @param {string} source - Text of the template.
+ * @returns {TranslateTag[]} The tags that have a key, in order.
+ */
 export function translateTags(source: string): TranslateTag[] {
   return scanTags(source).flatMap((tag) => {
+    // Groups: space, key, and the opening quote of a default text if there is one.
     const m = source.startsWith('<%t', tag.start) && tag.keyword === 't'
       ? /^(\s+)([A-Za-z_\\][\w.\\]*)(\s*["'])?/.exec(tag.args)
       : null;
@@ -26,6 +34,14 @@ export function translateTags(source: string): TranslateTag[] {
   });
 }
 
+/**
+ * The translation whose key is under the cursor.
+ *
+ * @param {string} source - Text of the template.
+ * @param {number} offset - Offset of the cursor.
+ * @returns {TranslateTag | undefined} The tag, or undefined when the cursor is not on a
+ *   key.
+ */
 export function translateTagAt(source: string, offset: number): TranslateTag | undefined {
   return translateTags(source).find((t) => offset >= t.start && offset <= t.end);
 }

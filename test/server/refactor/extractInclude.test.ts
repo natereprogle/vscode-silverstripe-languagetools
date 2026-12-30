@@ -27,19 +27,53 @@ describe('creating includes', () => {
     project = await indexSite();
   });
 
+  /**
+   * The default settings with some changed.
+   *
+   * @param {Partial<ExtractIncludeSettings>} changes - Those that differ.
+   * @returns {ExtractIncludeSettings} The settings.
+   */
   const settings = (changes: Partial<ExtractIncludeSettings> = {}): ExtractIncludeSettings => ({
     ...DEFAULTS.extractInclude,
     ...changes,
   });
+  /**
+   * A path below the site, with `/`.
+   *
+   * @param {string} p - Full path.
+   * @returns {string} The relative path.
+   */
   const relative = (p: string): string => path.relative(SITE, p).split(path.sep).join('/');
 
+  /**
+   * Opens a template with a selection.
+   *
+   * @param {string} file - Path below the site.
+   * @param {string} marked - Source with the selection between `[[` and `]]`.
+   * @returns {{ document: TextDocument; filePath: string; range: { start: Position; end: Position; }; }}
+   *   The document, its path and the selected range.
+   */
   function select(file: string, marked: string) {
     const from = marked.indexOf('[[');
+    // Two less, because `[[` is removed.
     const to = marked.indexOf(']]') - 2;
     const { document, filePath } = open(file, marked.replace('[[', '').replace(']]', ''));
     return { document, filePath, range: { start: document.positionAt(from), end: document.positionAt(to) } };
   }
 
+  /**
+   * Extracts a selection into the first folder on offer.
+   *
+   * @param {string} file - Path below the site.
+   * @param {string} marked - Source with the selection marked.
+   * @param {Partial<ExtractIncludeSettings>} changes - Settings that differ from the
+   *   defaults.
+   * @param {string} name - Name typed by the user.
+   * @returns {{ error: string; page: string; file: string; content: string; }} The new
+   *   file and its text, and the page afterwards.  Or the error, with the
+   * others empty.
+   * @throws {AssertionError} If the edit does not start by creating the file.
+   */
   function extract(file: string, marked: string, changes: Partial<ExtractIncludeSettings> = {}, name = 'Card') {
     const { document, filePath, range } = select(file, marked);
     const config = settings(changes);
@@ -58,6 +92,14 @@ describe('creating includes', () => {
     };
   }
 
+  /**
+   * Whether the lightbulb offers to extract a selection.
+   *
+   * @param {string} marked - Source with the selection marked.
+   * @param {Partial<ExtractIncludeSettings>} changes - Settings that differ from the
+   *   defaults.
+   * @returns {boolean} True if it does.
+   */
   const isOffered = (marked: string, changes: Partial<ExtractIncludeSettings> = {}): boolean => {
     const { document, range } = select(PAGE, marked);
     return buildCodeActions(
@@ -145,6 +187,13 @@ describe('creating includes', () => {
     const SOURCE = '[[<p>$Title $Author.Name $Resized(1) $SiteConfig.Title</p>]]';
 
     it('directories, with placeholders and relative paths', () => {
+      /**
+       * Where an include goes with this folder configured.
+       *
+       * @param {string} directory - The `directories` setting.
+       * @param {string} file - The template it is extracted from.
+       * @returns {string} The created file and the include tag, or the error.
+       */
       const at = (directory: string, file = PERSON) => {
         const { file: created, page, error } = extract(file, '[[<p>$Name</p>]]', { directories: [directory] });
         return error || `${created} ${page}`;
@@ -160,6 +209,13 @@ describe('creating includes', () => {
     it('askForDirectory', () => {
       const { filePath } = open(PAGE, '');
       const two = ['${templateRoot}/Includes', 'themes/simple/templates/Includes'];
+      /**
+       * What the user is asked about folders.
+       *
+       * @param {Partial<ExtractIncludeSettings>} changes - Settings that differ from the
+       *   defaults.
+       * @returns {(string | boolean)[]} Whether to ask, then the folders on offer.
+       */
       const options = (changes: Partial<ExtractIncludeSettings>) => {
         const { ask, directories } = getExtractOptions(filePath, project, settings(changes));
         return [ask, ...directories.map((d) => d.label)];
@@ -171,6 +227,14 @@ describe('creating includes', () => {
     });
 
     it('naming and namePattern', () => {
+      /**
+       * The file created for a name.
+       *
+       * @param {string} name - Name typed by the user.
+       * @param {Partial<ExtractIncludeSettings>} changes - Settings that differ from the
+       *   defaults.
+       * @returns {string} Its file name, or the error.
+       */
       const named = (name: string, changes: Partial<ExtractIncludeSettings>) => {
         const { file, error } = extract(PAGE, SOURCE, changes, name);
         return error || path.basename(file);
@@ -208,6 +272,14 @@ describe('creating includes', () => {
   });
 
   describe('creating a missing include', () => {
+    /**
+     * The fixes for a missing include.
+     *
+     * @param {string} source - Source with the include tag.
+     * @param {Partial<ExtractIncludeSettings>} changes - Settings that differ from the
+     *   defaults.
+     * @returns {CodeAction[]} Those that create a file.
+     */
     const create = (source: string, changes: Partial<ExtractIncludeSettings> = {}) => {
       const { document } = open(PAGE, source);
       const diagnostics = runDiagnostics(document, project).filter((d) => d.code === 'SS_W002');
@@ -219,6 +291,13 @@ describe('creating includes', () => {
     };
 
     it('puts it where SilverStripe will find it', () => {
+      /**
+       * The titles of those fixes.
+       *
+       * @param {string} source - Source with the include tag.
+       * @param {string[]} directories - The `directories` setting, if not the default.
+       * @returns {string[]} One for each fix.
+       */
       const titles = (source: string, directories?: string[]) =>
         create(source, directories && { directories }).map((a) => a.title);
       assert.deepStrictEqual(titles('<% include New %>'), ['Create app/templates/Includes/New.ss']);

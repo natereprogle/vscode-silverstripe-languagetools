@@ -16,6 +16,7 @@ import {
 } from '../../../src/client/changelog';
 import { announceUpdate, renderPage } from '../../../src/client/whatsNew';
 
+// The page never opens by itself in test mode, so the tests pretend otherwise.
 const { Production } = vscode.ExtensionMode;
 
 describe("What's New", function () {
@@ -24,27 +25,67 @@ describe("What's New", function () {
   const extension = vscode.extensions.getExtension('natereprogle.silverstripe-language-tools')!;
   const version: string = extension.packageJSON.version;
   const changelog = readReleases(fs.readFileSync(path.join(extension.extensionPath, 'CHANGELOG.md'), 'utf8'));
+  /**
+   * Changes whether the page opens after updates.
+   *
+   * @param {unknown} value - The setting, or undefined for the default.
+   * @returns {Thenable<void>} Resolves once it is saved.
+   */
   const setting = (value: unknown): Thenable<void> =>
     vscode.workspace
       .getConfiguration('silverstripe')
       .update('whatsNew.showAfterUpdates', value, vscode.ConfigurationTarget.Global);
+  /**
+   * The open What's New tabs.
+   *
+   * @returns {vscode.Tab[]} All of them.
+   */
   const pages = (): vscode.Tab[] =>
     vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => /^What's New/.test(t.label));
-  /** VS Code lists a new tab shortly after it opens. */
+  /**
+   * VS Code lists a new tab shortly after it opens.
+   *
+   * @returns {Promise<vscode.Tab[]>} The open pages, or an empty list if none opened in
+   *   time.
+   */
   const opened = async (): Promise<vscode.Tab[]> => {
     for (let i = 0; i < 50 && pages().length === 0; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     return pages();
   };
+  /**
+   * Closes every open page.
+   *
+   * @returns {Promise<void>} Resolves once they are closed.
+   */
   const close = async (): Promise<void> => {
     await vscode.window.tabGroups.close(pages());
   };
-  /** A context that remembers `seen` as the last version shown. */
+  /**
+   * A context that remembers `seen` as the last version shown.
+   *
+   * @param {string} seen - That version, or undefined for a new installation.
+   * @param {vscode.ExtensionMode} extensionMode - How VS Code says the extension is run.
+   * @returns {vscode.ExtensionContext} A context with only what the page needs.
+   */
   const installed = (seen?: string, extensionMode = Production) => {
     const state = new Map<string, unknown>(seen ? [['whatsNew.version', seen]] : []);
     const globalState = {
+      /**
+       * Reads from the stand-in for global state.
+       *
+       * @param {string} key - Name of the value.
+       * @returns {unknown} The value, or undefined.
+       */
       get: (key: string) => state.get(key),
+      /**
+       * Saves to the stand-in for global state.
+       *
+       * @param {string} key - Name of the value.
+       * @param {unknown} value - The value.
+       * @returns {Promise<undefined>} Resolves at once.
+       */
       update: async (key: string, value: unknown) => void state.set(key, value),
     };
     const { extensionUri } = extension;
@@ -58,6 +99,7 @@ describe("What's New", function () {
   });
 
   it('counts every update that adds something as news, but not fixes or downgrades', () => {
+    // `3.10.0` is above `3.9.2` to check that versions are not compared as text.
     const releases = readReleases(
       [
         '## [Unreleased]\n\n### Added\n\n- Z',
@@ -67,6 +109,13 @@ describe("What's New", function () {
         '## [3.9.0]\n\n### Highlights\n\n#### Added\n\n- D\n',
       ].join('\n\n')
     );
+    /**
+     * Whether an update would show the page.
+     *
+     * @param {string | undefined} seen - Last version shown, or undefined.
+     * @param {string} current - Version now installed.
+     * @returns {boolean} True if there is news.
+     */
     const news = (seen: string | undefined, current: string): boolean => hasNews(seen, current, releases);
     assert.ok(news(undefined, '3.9.2'));
     assert.ok(news('3.8.0', '3.9.0'));
@@ -112,6 +161,14 @@ describe("What's New", function () {
   });
 
   it('labels changes by the heading above them', () => {
+    /**
+     * Each part of a changelog entry with the label it gets.
+     *
+     * @param {string} markdown - The entry.
+     * @returns {string[]} `kind: markdown` for each part.  The kind is empty for text
+     *   without a
+     * label.
+     */
     const label = (markdown: string): string[] => labelChanges(markdown).map((p) => `${p.kind}: ${p.markdown}`);
     assert.deepStrictEqual(
       label('### Added\n\n- A\n\n#### Tests\n\n- B\n\n### Fixed\n\n- C\n\n### Notes\n\n- D'),
@@ -123,6 +180,7 @@ describe("What's New", function () {
   });
 
   it('illustrates additions that have a name, and a picture or code', () => {
+    // `$&` has a meaning in replacements, so it shows whether text is put back unchanged.
     const added = [
       '- **Use `loop`.**  First\n  line.\n\n  ![Alt $& text](docs/images/a.gif)',
       '- **Packaged**: text.\n\n  ![B](https://github.com/x/y/raw/HEAD/docs/images/b-1.png)',
@@ -130,6 +188,8 @@ describe("What's New", function () {
       '- **No picture.**  Text.',
       '- No name.\n\n  ![C](docs/images/c.png)',
     ].join('\n\n');
+    // Seen from 2.1.1, this has a newer version, a fix, an earlier minor version that
+    // still counts, and an old major version that does not.
     const releases = readReleases(
       `## [2.2.0]\n\n### Added\n\n- **Newer.**\n\n  ![](docs/images/n.png)\n\n## [2.1.1]\n\n### Added\n\n${added}\n\n` +
         '### Fixed\n\n- **Fix.**\n\n  ![D](docs/images/d.png)\n\n' +
@@ -155,6 +215,7 @@ describe("What's New", function () {
 
   it('packages every picture it shows', () => {
     const root = extension.extensionPath;
+    // `.vscodeignore` leaves out all pictures but those listed with a `!`.
     const packaged = fs.readFileSync(path.join(root, '.vscodeignore'), 'utf8').split('\n');
     const pictures = readHighlights(changelog, version).flatMap(({ image }) => image?.file ?? []);
     for (const file of pictures) {
@@ -164,11 +225,12 @@ describe("What's New", function () {
   });
 
   it('shows the highlights and the changelog of this version', async () => {
-    const webview = { cspSource: 'test:', asWebviewUri: (uri: vscode.Uri) => uri } as unknown as vscode.Webview;
+    const webview = { cspSource: 'test:', /** Leaves URIs as they are.  @param {vscode.Uri} uri - URI of a file.  @returns {vscode.Uri} The same URI. */ asWebviewUri: (uri: vscode.Uri) => uri } as unknown as vscode.Webview;
     const html = await renderPage(installed(), webview);
     assert.ok(html.includes(`What's New in ${version}`));
     assert.strictEqual(html.match(/<section>/g)?.length ?? 0, readHighlights(changelog, version).length);
     assert.ok(!/<img|<pre/.test(html.slice(html.indexOf('<aside'))), 'illustrations are not repeated');
+    // Only the installed version starts out expanded.
     const open = html.match(/<details open>[\s\S]*?<\/details>/g)!;
     assert.strictEqual(open.length, 1);
     assert.ok(open[0].includes(`>${version}<`));

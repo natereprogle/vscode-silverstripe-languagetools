@@ -6,8 +6,20 @@ import * as assert from 'assert';
 
 import { matchBlocks, scanTags } from '../../../src/server/util/ssTags';
 
+/**
+ * The tags that do not pair up.
+ *
+ * @param {string} source - Template source.
+ * @returns {string[]} `unclosed` or `orphan` with the text of each tag.
+ */
 function problems(source: string): string[] {
   const { unclosed, orphans } = matchBlocks(source);
+  /**
+   * The source of a tag.
+   *
+   * @param {{ start: number; end: number }} t - The tag.
+   * @returns {string} Its text.
+   */
   const text = (t: { start: number; end: number }): string => source.slice(t.start, t.end);
   return [...unclosed.map((t) => `unclosed ${text(t)}`), ...orphans.map((t) => `orphan ${text(t)}`)];
 }
@@ -27,6 +39,7 @@ describe('scanTags()', () => {
 });
 
 describe('matchBlocks()', () => {
+  // Templates that SilverStripe accepts, however odd they look.
   const balanced: Record<string, string> = {
     'an inner block indented deeper than its closer':
       '<% if $A %>\n        <% if $B %>\nx\n    <% end_if %>\n<% end_if %>',

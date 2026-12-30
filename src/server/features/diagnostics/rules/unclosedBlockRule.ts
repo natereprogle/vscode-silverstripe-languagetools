@@ -13,8 +13,10 @@ import { matchBlocks } from '../../../util/ssTags';
 import { emptyIgnoreMap, isIgnored, type IgnoreMap } from './ignoreDirectives';
 import type { DiagnosticRule } from './types';
 
+/** Diagnostic code of this rule. */
 export const CODE_UNCLOSED_BLOCK = 'SS_E001';
 
+/** A block tag without its counterpart. */
 export interface BlockIssue {
   /** Block name without the `end_` prefix (e.g. `'if'`). */
   keyword: string;
@@ -26,16 +28,25 @@ export interface BlockIssue {
   end: number;
 }
 
+/**
+ * Finds openers without a closer and closers without an opener.
+ *
+ * @param {string} source - Text of the template.
+ * @param {IgnoreMap} ignoreMap - Lines on which nothing should be reported.
+ * @returns {BlockIssue[]} The issues, in document order.
+ */
 export function detectUnclosedBlocks(
   source: string,
   ignoreMap: IgnoreMap = emptyIgnoreMap()
 ): BlockIssue[] {
   const { unclosed, orphans } = matchBlocks(source);
+  // Put both kinds in one list, then describe, filter and sort them alike.
   return [
     ...unclosed.map((tag) => ({ tag, isOrphan: false })),
     ...orphans.map((tag) => ({ tag, isOrphan: true })),
   ]
     .map(({ tag, isOrphan }) => ({
+      // `end_if` is reported as `if`.
       keyword: isOrphan ? tag.keyword.slice(4) : tag.keyword,
       line: lineAtOffset(source, tag.start),
       isOrphan,
@@ -50,6 +61,12 @@ export const unclosedBlockRule: DiagnosticRule = {
   code: CODE_UNCLOSED_BLOCK,
   setting: 'unclosedBlocks',
   defaultLevel: 'error',
+  /**
+   * Reports every block that is not properly closed.
+   *
+   * @param {RuleCollectContext} context - The document and where to put the results.
+   * @returns {void} Nothing; errors are pushed to `out`.
+   */
   collect({ source, document, ignoreMap, out }) {
     for (const issue of detectUnclosedBlocks(source, ignoreMap)) {
       out.push({

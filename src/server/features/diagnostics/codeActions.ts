@@ -43,28 +43,43 @@ import { getCreateIncludeActions, getExtractAction } from '../refactor/refactorA
 import { getSurroundActions } from '../refactor/surroundWith';
 import { scopedLookups } from '../template/scopedLookups';
 
+/** What the actions need besides the document. */
 export interface CodeActionContext {
   project: Project;
+  /** Where new includes go and how they are named. */
   extractInclude: ExtractIncludeSettings;
 }
 
+/**
+ * Everything the lightbulb offers for a range: refactorings of the selection, then fixes
+ * for each of our diagnostics there.
+ *
+ * @param {CodeActionParams} params - The range, and the diagnostics that touch it.
+ * @param {TextDocument} document - The document the lightbulb is in.
+ * @param {CodeActionContext} context - The project and the settings for new includes.
+ * @returns {CodeAction[]} The actions, in the order they are listed.
+ */
 export function buildCodeActions(
   params: CodeActionParams,
   document: TextDocument,
   { project, extractInclude }: CodeActionContext
 ): CodeAction[] {
   const filePath = URI.parse(document.uri).fsPath;
+  // 1. Refactorings, which depend on the selection and not on any diagnostic.
   const actions: CodeAction[] = [
     ...getExtractAction(document, params, extractInclude),
     ...getSurroundActions(document, params.range),
   ];
+  // "All in file" fixes are offered once, however many diagnostics are in range.
   const seenHtmlAll = { added: false };
   let seenDollarAll = false;
   let seenBackslashAll = false;
+  // Other extensions report problems here too; only ours can be fixed.
   const allDiags: Diagnostic[] = params.context.diagnostics.filter(
     (d) => d.source === DIAGNOSTIC_SOURCE
   );
 
+  // 2. The fixes for each diagnostic, chosen by its code.
   for (const diag of allDiags) {
     if (diag.code === CODE_MISSING_DOLLAR) {
       actions.push(addDollarPrefix(document, diag));
@@ -100,9 +115,11 @@ export function buildCodeActions(
         }
       }
     }
+    // Whatever the rule, the line can always be ignored.
     actions.push(insertIgnoreNextLine(document, diag));
   }
 
+  // 3. Ignoring the whole file, offered once.
   if (allDiags.length > 0) {
     actions.push(insertIgnoreFile(document, allDiags[0]));
   }
@@ -118,6 +135,13 @@ export function buildCodeActions(
 
 /* ── individual fixes ────────────────────────────────────────────────────── */
 
+/**
+ * Fix for SS_W001: `<% if Foo %>` to `<% if $Foo %>`.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {Diagnostic} diag - The diagnostic, which starts at the variable's name.
+ * @returns {CodeAction} The action.
+ */
 function addDollarPrefix(document: TextDocument, diag: Diagnostic): CodeAction {
   const edit: WorkspaceEdit = {
     changes: { [document.uri]: [{ range: { start: diag.range.start, end: diag.range.start }, newText: '$' }] },
@@ -131,13 +155,20 @@ function addDollarPrefix(document: TextDocument, diag: Diagnostic): CodeAction {
   };
 }
 
-/** Offered only when there is more than one; suppressed lines stay as they are. */
+/**
+ * Offered only when there is more than one; suppressed lines stay as they are.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {Diagnostic} diag - The diagnostic to attach the action to.
+ * @returns {CodeAction | null} The action, or null when there is only one.
+ */
 function addDollarPrefixAll(document: TextDocument, diag: Diagnostic): CodeAction | null {
   const source = document.getText();
   const issues = detectBareVariables(source, buildIgnoreMapForDocument(source, document));
   if (issues.length < 2) {
     return null;
   }
+  // An empty range inserts without replacing anything.
   const edits: TextEdit[] = issues.map(({ offset }) => {
     const position = document.positionAt(offset);
     return { range: { start: position, end: position }, newText: '$' };
@@ -150,10 +181,26 @@ function addDollarPrefixAll(document: TextDocument, diag: Diagnostic): CodeActio
   };
 }
 
+/**
+ * Detects again rather than reading the diagnostic, which only has the range and not each
+ * backslash.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {Diagnostic} diag - The diagnostic to fix.
+ * @param {boolean} offerAll - Whether to offer fixing the whole file as well.
+ * @returns {CodeAction[]} Up to two actions: for this diagnostic, and for the file.
+ */
 function escapeBackslashes(document: TextDocument, diag: Diagnostic, offerAll: boolean): CodeAction[] {
   const source = document.getText();
   const issues = detectBackslashes(source, buildIgnoreMapForDocument(source, document));
   const start = document.offsetAt(diag.range.start);
+  /**
+   * Builds an action that puts another backslash before some of them.
+   *
+   * @param {string} title - What the lightbulb shows.
+   * @param {number[]} offsets - The backslashes to double.
+   * @returns {CodeAction} The action.
+   */
   const fix = (title: string, offsets: number[]): CodeAction => ({
     title,
     kind: CodeActionKind.QuickFix,
@@ -169,6 +216,7 @@ function escapeBackslashes(document: TextDocument, diag: Diagnostic, offerAll: b
   });
 
   const actions: CodeAction[] = [];
+  // The issue behind this diagnostic is the one that starts at the same place.
   const issue = issues.find((i) => i.start === start);
   if (issue) {
     actions.push({ ...fix('Escape backslashes: this instance', issue.offsets), isPreferred: true });
@@ -179,9 +227,19 @@ function escapeBackslashes(document: TextDocument, diag: Diagnostic, offerAll: b
   return actions;
 }
 
+/**
+ * Remove `.RAW`, or add `.JS`, whichever the rule suggests.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {string} filePath - Path of the document, which decides its scope.
+ * @param {Diagnostic} diag - The diagnostic to fix.
+ * @param {Project} project - The project, to detect the issue again.
+ * @returns {CodeAction[]} The action, or nothing when the issue is no longer there.
+ */
 function escapeOutput(document: TextDocument, filePath: string, diag: Diagnostic, { model, php }: Project): CodeAction[] {
   const source = document.getText();
   const start = document.offsetAt(diag.range.start);
+  // Detect again to get the edit, which the diagnostic does not carry.
   const issue = detectRiskyOutput(source, scopedLookups(source, filePath, model), model, php).find((i) => i.start === start);
   if (!issue) {
     return [];
@@ -204,6 +262,14 @@ function escapeOutput(document: TextDocument, filePath: string, diag: Diagnostic
   ];
 }
 
+/**
+ * Change to the suggested name, or declare the variable with `@var`.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {Diagnostic} diag - The diagnostic to fix, with what the rule found in its
+ *   `data`.
+ * @returns {CodeAction[]} Up to two actions.
+ */
 function fixUnknownVariable(document: TextDocument, diag: Diagnostic): CodeAction[] {
   const data = diag.data as UnknownVariableData | undefined;
   if (!data) {
@@ -233,6 +299,14 @@ function fixUnknownVariable(document: TextDocument, diag: Diagnostic): CodeActio
   return actions;
 }
 
+/**
+ * Change to the suggested name, or remove the argument.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {Diagnostic} diag - The diagnostic to fix, with what the rule found in its
+ *   `data`.
+ * @returns {CodeAction[]} One action, or two when there is a suggestion.
+ */
 function fixUnusedArgument(document: TextDocument, diag: Diagnostic): CodeAction[] {
   const data = diag.data as UnusedArgumentData | undefined;
   if (!data) {
@@ -249,6 +323,14 @@ function fixUnusedArgument(document: TextDocument, diag: Diagnostic): CodeAction
   ];
 }
 
+/**
+ * Replaces the text of a diagnostic with another name.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {Diagnostic} diag - The diagnostic, whose range is the name to replace.
+ * @param {string} name - The new name.
+ * @returns {CodeAction} The action.
+ */
 function changeTo(document: TextDocument, diag: Diagnostic, name: string): CodeAction {
   return {
     title: `Change to "${name}"`,
@@ -259,6 +341,13 @@ function changeTo(document: TextDocument, diag: Diagnostic, name: string): CodeA
   };
 }
 
+/**
+ * Fix for SS_H001: turns one HTML comment into a template comment.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {Diagnostic} diag - The diagnostic, whose range is the comment.
+ * @returns {CodeAction} The action.
+ */
 function replaceHtmlCommentSingle(
   document: TextDocument,
   diag: Diagnostic
@@ -277,6 +366,14 @@ function replaceHtmlCommentSingle(
   };
 }
 
+/**
+ * Turns every HTML comment in the file into a template comment, except on lines where
+ * the hint is turned off.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {Diagnostic} diag - The diagnostic to attach the action to.
+ * @returns {CodeAction | null} The action, or null when there are no comments.
+ */
 function replaceHtmlCommentsAll(
   document: TextDocument,
   diag: Diagnostic
@@ -306,10 +403,18 @@ function replaceHtmlCommentsAll(
   };
 }
 
+/**
+ * Adds a comment above a diagnostic that suppresses it.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {Diagnostic} diag - The diagnostic to suppress.
+ * @returns {CodeAction} The action.
+ */
 function insertIgnoreNextLine(
   document: TextDocument,
   diag: Diagnostic
 ): CodeAction {
+  // The comment gets a line of its own, indented like the line below it.
   const lineNum = diag.range.start.line;
   const indent = getLineIndent(document, lineNum);
   const edit: WorkspaceEdit = {
@@ -333,6 +438,13 @@ function insertIgnoreNextLine(
   };
 }
 
+/**
+ * Adds the comment that turns off all diagnostics in the file.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {Diagnostic} diag - The diagnostic to attach the action to.
+ * @returns {CodeAction} The action.
+ */
 function insertIgnoreFile(document: TextDocument, diag: Diagnostic): CodeAction {
   const edit: WorkspaceEdit = {
     changes: {
@@ -355,6 +467,15 @@ function insertIgnoreFile(document: TextDocument, diag: Diagnostic): CodeAction 
   };
 }
 
+/**
+ * Ignore comments above and below the selected lines.
+ *
+ * @param {TextDocument} document - The document to edit.
+ * @param {CodeActionParams} params - The request, for its range.
+ * @param {Diagnostic | undefined} diag - A diagnostic to attach the action to, if there
+ *   is one.
+ * @returns {CodeAction} The action.
+ */
 function wrapWithDisableEnable(
   document: TextDocument,
   params: CodeActionParams,
@@ -389,6 +510,13 @@ function wrapWithDisableEnable(
 
 /* ── helpers ─────────────────────────────────────────────────────────────── */
 
+/**
+ * The spaces and tabs at the start of a line.
+ *
+ * @param {TextDocument} document - The document.
+ * @param {number} lineNum - The line, counted from 0.
+ * @returns {string} The indentation, which may be empty.
+ */
 function getLineIndent(document: TextDocument, lineNum: number): string {
   const text = document.getText({
     start: { line: lineNum, character: 0 },
@@ -397,7 +525,12 @@ function getLineIndent(document: TextDocument, lineNum: number): string {
   return /^[ \t]*/.exec(text)![0];
 }
 
-/** Template comments can't be nested, so any inside lose their own markers. */
+/**
+ * Template comments can't be nested, so any inside lose their own markers.
+ *
+ * @param {string} comment - An HTML comment, with its markers.
+ * @returns {string} The same text as a template comment.
+ */
 function toTemplateComment(comment: string): string {
   const text = comment.slice('<!--'.length, -'-->'.length).replace(/<%--|--%>/g, '');
   return `<%--${text}--%>`;

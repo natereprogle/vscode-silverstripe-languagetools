@@ -16,8 +16,10 @@ import type { Project } from '../../indexer/project';
 import type { ScopedLookup } from '../../template/scopedLookups';
 import type { IgnoreMap } from './ignoreDirectives';
 
+/** The parts of the project that rules may use. */
 export type RuleProject = Pick<Project, 'knowsPhp' | 'model' | 'php' | 'templates' | 'translations'>;
 
+/** Everything a rule is given for one pass over a document. */
 export interface RuleCollectContext {
   /** The full text of the document being analysed. */
   source: string;
@@ -33,6 +35,7 @@ export interface RuleCollectContext {
   lookups: () => ScopedLookup[];
 }
 
+/** A check that `runDiagnostics.ts` runs over each document. */
 export interface DiagnosticRule {
   /** Unique diagnostic code (e.g. `'SS_E001'`).  Quick-fix matching key. */
   code: string;
@@ -42,6 +45,11 @@ export interface DiagnosticRule {
   language?: 'php';
   /** Level when nothing configures it.  The runner applies the level. */
   defaultLevel: DiagnosticLevel;
-  /** Run the rule against the document; rules must not throw. */
+  /**
+   * Run the rule against the document; rules must not throw.
+   *
+   * @param context - The document, the project, and where to put the results.
+   * @returns Nothing; problems are pushed to `context.out`.
+   */
   collect(context: RuleCollectContext): void;
 }

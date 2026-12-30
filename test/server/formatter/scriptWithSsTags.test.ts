@@ -54,6 +54,7 @@ describe('format() — script-with-ss-tags fixture', function () {
   let input: string;
   let output: string;
 
+  // Formatted once; every test looks at the same output.
   before(() => {
     input = fs.readFileSync(FIXTURE, 'utf-8');
     output = format(input, FORMAT_OPTS);

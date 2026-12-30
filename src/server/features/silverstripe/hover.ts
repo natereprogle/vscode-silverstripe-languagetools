@@ -16,8 +16,20 @@ import { translateTagAt } from '../template/translate';
 import { includeNameAt } from './definition';
 import { findSilverStripeTagDefinition } from './keywords';
 
+/** How many languages are shown for one translation. */
 const MAX_LOCALES = 10;
 
+/**
+ * Checks what is under the cursor in order: include name, translation, variable, keyword.
+ *
+ * @param {TextDocument} document - The template.
+ * @param {Position} position - Position of the mouse.
+ * @param {string} filePath - Absolute path of the template.
+ * @param {Pick<Project, 'model' | 'templates' | 'translations'>} project - The project's
+ *   indexes.
+ * @param {string} locale - Language to list first for translations.
+ * @returns {Hover | null} The text to show, or null when there is nothing to say.
+ */
 export function provideSilverStripeHover(
   document: TextDocument,
   position: Position,
@@ -28,12 +40,14 @@ export function provideSilverStripeHover(
   const source = document.getText();
   const offset = document.offsetAt(position);
 
+  // On an include name: the files it can load.
   const included = includeNameAt(source, offset);
   if (included) {
     const files = templates.findIncludes(included).map((t) => `\`${t.filePath}\``);
     return files.length > 0 ? markdown(files.join('\n\n')) : null;
   }
 
+  // On a translation key: its text in each language.
   const translated = translateTagAt(source, offset);
   if (translated) {
     const lines = translations
@@ -46,18 +60,24 @@ export function provideSilverStripeHover(
     };
   }
 
+  // On a variable: what it is, where it comes from, and its type.
   const lookup = lookupAt(source, offset);
   if (lookup) {
+    // Which name of `$A.B.C` is under the mouse.
     const index = lookup.segments.findIndex((s) => offset >= s.start && offset <= s.end);
     const segment = lookup.segments[index];
     if (!segment.name) {
       return null;
     }
     const scopes = model.scopesAt(filePath, source, offset);
+    // Resolve up to and including that name.
     const resolved = model.resolve(scopes, lookup.segments.slice(0, index + 1));
+    // Built-in variables only count as the first name.
     const builtin =
       index === 0 &&
       [...LOOP_VARIABLES, ...SCOPE_VARIABLES, ...GLOBAL_VARIABLES].find((v) => v.name === segment.name);
+    // Say where it comes from: a PHP member, a `@var`, `customise()` data, or
+    // SilverStripe itself.
     const parts = resolved?.member
       ? describeMember(resolved.member)
       : resolved?.annotation
@@ -67,6 +87,7 @@ export function provideSilverStripeHover(
       : builtin
         ? [builtin.detail]
         : [];
+    // Add the type.  `mixed` means several places give different types.
     const type = resolved && (describeType(resolved.type) || resolved.label);
     if (resolved?.label === 'mixed') {
       parts.push(`Type: \`mixed\`${resolved.type.classes.length > 0 ? `, including \`${type}\`` : ''}`);
@@ -77,6 +98,7 @@ export function provideSilverStripeHover(
     if (aside) {
       parts.push(`*${aside}*`);
     }
+    // The heading is the variable up to the name under the mouse.
     const path = lookup.segments.slice(0, index + 1).map((s) => s.name).join('.');
     return {
       ...markdown([`**$${path}**`, ...parts].join('\n\n')),
@@ -84,6 +106,7 @@ export function provideSilverStripeHover(
     };
   }
 
+  // On a keyword such as `loop`: its documentation.
   const tag = scanTags(source).find((t) => offset > t.start && offset <= t.argsStart);
   const definition = tag && findSilverStripeTagDefinition(tag.keyword);
   return definition
@@ -97,7 +120,13 @@ export function provideSilverStripeHover(
     : null;
 }
 
-/** For those who go looking.  Only ever shown here, never as a warning. */
+/**
+ * For those who go looking.  Only ever shown here, never as a warning.
+ *
+ * @param {Lookup} lookup - The variable under the mouse.
+ * @param {number} index - Which of its names is under the mouse.
+ * @returns {string | null} The remark, or null for ordinary variables.
+ */
 function remarkOn({ segments }: Lookup, index: number): string | null {
   const names = segments.map((s) => s.name);
   if (names[index] === 'Up' && names.slice(0, 4).every((n) => n === 'Up') && names.length >= 4) {
@@ -106,6 +135,13 @@ function remarkOn({ segments }: Lookup, index: number): string | null {
   return names[index] === 'Top' && names[0] === 'Top' && names[1] === 'Top' ? "You're already at the top." : null;
 }
 
+/**
+ * Describes a PHP member.
+ *
+ * @param {PhpMember} member - The member.
+ * @returns {string[]} Paragraphs: its class, name and type, then its documentation if it
+ *   has any.
+ */
 function describeMember(member: PhpMember): string[] {
   const label = member.kind === 'method' ? `${member.name}()` : member.name;
   return [
@@ -114,15 +150,33 @@ function describeMember(member: PhpMember): string[] {
   ];
 }
 
+/**
+ * Describes a variable declared with `@var`.
+ *
+ * @param {VarAnnotation} annotation - The declaration.
+ * @returns {string[]} Paragraphs: the type, then the description if there is one.
+ */
 function describeAnnotation({ type, doc }: VarAnnotation): string[] {
   return [`Declared with \`@var\`${type ? ` - \`${type}\`` : ''}`, ...(doc ? [doc] : [])];
 }
 
+/**
+ * A type in words, or an empty string when nothing is known.
+ *
+ * @param {Type} type - The type to describe.
+ * @returns {string} E.g. `App\Post` or `list of App\Post`.
+ */
 function describeType({ classes, list }: Type): string {
   const names = classes.join(' | ');
   return list ? `list of ${names || 'unknown items'}` : names;
 }
 
+/**
+ * Wraps Markdown text as a hover.
+ *
+ * @param {string} value - The Markdown.
+ * @returns {Hover} The hover, without a range.
+ */
 function markdown(value: string): Hover {
   return { contents: { kind: 'markdown', value } };
 }

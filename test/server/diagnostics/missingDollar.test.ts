@@ -38,6 +38,12 @@ describe('missingDollarRule.detectBareVariables()', () => {
   });
 
   it('checks every part of a condition', () => {
+    /**
+     * The names reported in a template.
+     *
+     * @param {string} source - Template source.
+     * @returns {string[]} One for each issue.
+     */
     const names = (source: string) => detectBareVariables(source).map((i) => i.name);
     assert.deepStrictEqual(names('<% if Foo && not Bar || $Baz && Qux.Count %>'), ['Foo', 'Bar', 'Qux']);
     assert.deepStrictEqual(names('<% else_if $A && B %>'), ['B']);

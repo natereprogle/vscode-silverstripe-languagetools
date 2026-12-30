@@ -13,7 +13,16 @@ import { buildVirtualDocument, getModeAt } from './modeService';
 /** What a tag name may contain.  Typing anything else ends the linked edit. */
 const TAG_NAME = '[\\w:.-]*';
 
+/**
+ * Finds the two tag names to edit together at the cursor.
+ *
+ * @param {TextDocument} document - The template.
+ * @param {Position} position - The cursor.
+ * @returns {LinkedEditingRanges | null} Both names and what may be typed in them, or null
+ *   when there is no pair.
+ */
 export function getLinkedTags(document: TextDocument, position: Position): LinkedEditingRanges | null {
+  // In a script, style or SilverStripe tag there are no HTML tags to link.
   if (getModeAt(document, position) !== 'html') {
     return null;
   }

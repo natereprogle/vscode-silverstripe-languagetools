@@ -19,6 +19,7 @@ import { getInlayHints } from '../../../src/server/features/silverstripe/inlayHi
 import { DEFAULTS } from '../../../src/server/settings';
 import { at, indexSite, open, SITE } from '../site';
 
+// Imports for the classes that the tests add.
 const HEADER = '<?php\nuse App\\Model\\Person;\nuse App\\Model\\Post;\nuse SilverStripe\\ORM\\DataObject;\n';
 
 describe('types PHP does not declare', () => {
@@ -27,28 +28,61 @@ describe('types PHP does not declare', () => {
     project = await indexSite();
   });
 
+  /**
+   * Adds a PHP file to the index, without writing it to disk.
+   *
+   * @param {string} name - File name without `.php`.
+   * @param {string} body - Code after the imports.
+   * @returns {void} Nothing.
+   */
   const addPhp = (name: string, body: string): void =>
     project.php.addFile(path.join(SITE, 'app/src', `${name}.php`), HEADER + body);
 
-  /** The hint shown after a variable, or '' for none. */
+  /**
+   * The hint shown after a variable, or '' for none.
+   *
+   * @param {string} variable - The variable, which is all the template contains.
+   * @param {string} file - Path of the template, which decides its class.
+   * @returns {string} The type as shown.
+   */
   const hint = (variable: string, file: string): string => {
     const { document, filePath } = open(file, variable);
     const range = { start: document.positionAt(0), end: document.positionAt(variable.length) };
     const [found] = getInlayHints(document, range, filePath, project, { loops: true, conditions: true, variables: true });
     return found ? (found.label as InlayHintLabelPart[])[1].value : '';
   };
+  /**
+   * What is offered at the cursor.
+   *
+   * @param {string} marked - Source with `|` at the cursor.
+   * @param {string} file - Path of the template.
+   * @returns {Map<string, string | undefined>} Detail by label.
+   */
   const complete = (marked: string, file: string): Map<string, string | undefined> => {
     const { document, filePath } = open(file, marked.replace('|', ''));
     const list = provideSilverStripeCompletions(document, document.positionAt(marked.indexOf('|')), filePath, project);
     return new Map(list?.items.map((i) => [i.label, i.detail]));
   };
+  /**
+   * The names reported as unknown.
+   *
+   * @param {string} source - Template source.
+   * @param {string} file - Path of the template.
+   * @returns {string[]} One for each diagnostic.
+   */
   const unknown = (source: string, file: string): string[] => {
     const { document } = open(file, source);
     return runDiagnostics(document, project).filter((d) => d.code === 'SS_H002').map((d) => document.getText(d.range));
   };
 
   describe('return types', () => {
-    /** The type of `$Thing` when `getThing()` has this body. */
+    /**
+     * The type of `$Thing` when `getThing()` has this body.
+     *
+     * @param {string} body - Code of the method.
+     * @param {string} rest - Other members of the class.
+     * @returns {string} The type as shown, or an empty string when it is unknown.
+     */
     const returns = (body: string, rest = ''): string => {
       addPhp('Box', `class Box extends DataObject {
         private static $db = ['Title' => 'Varchar', 'Total' => 'Int', 'Bio' => 'HTMLText'];
@@ -59,6 +93,14 @@ describe('types PHP does not declare', () => {
       }`);
       return hint('$Thing', 'app/templates/Box.ss');
     };
+    /**
+     * Checks {@link returns} for several bodies.
+     *
+     * @param {Record<string, string>} cases - Expected type by method body.
+     * @param {string} rest - Other members of the class.
+     * @returns {void} Nothing.
+     * @throws {AssertionError} If a type differs.
+     */
     const check = (cases: Record<string, string>, rest = ''): void => {
       for (const [body, expected] of Object.entries(cases)) {
         assert.strictEqual(returns(body, rest), expected, body);
@@ -238,11 +280,18 @@ describe('types PHP does not declare', () => {
 
   describe('customise()', () => {
     const CARD = 'app/templates/App/Card.ss';
-    /** The hints for `$A` and `$B` in a template rendered by this method body. */
+    /**
+     * The hints for `$A` and `$B` in a template rendered by this method body.
+     *
+     * @param {string} body - Code of the method, which renders `App/Card`.
+     * @param {string} rest - Other members of the class.
+     * @returns {string[]} The two types as shown.
+     */
     const given = (body: string, rest = ''): string[] => {
       addPhp('Shelf', `class Shelf extends DataObject { public function Card($arg = null) { ${body} } ${rest} }`);
       return [hint('$A', CARD), hint('$B', CARD)];
     };
+    // What most ways of passing the same data should lead to.
     const both = ['Post', 'string'];
 
     it('gives its data to the template it renders', () => {
@@ -289,6 +338,13 @@ describe('types PHP does not declare', () => {
     });
 
     it('is mixed when several places give a name and do not agree on its type', () => {
+      /**
+       * The hints when two calls give `$A` a value each.
+       *
+       * @param {string} a - First value, in PHP.
+       * @param {string} b - Second value.
+       * @returns {string[]} The hints for `$A` and `$B`.
+       */
       const twice = (a: string, b: string): string[] =>
         given(`$this->customise(['A' => ${a}])->renderWith('App/Card'); $this->customise(['A' => ${b}])->renderWith('App/Card');`);
       assert.deepStrictEqual(twice('new Post()', 'Post::get()->first()'), ['Post', '']);

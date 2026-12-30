@@ -9,6 +9,7 @@
 import {
   RequestType,
   RequestType0,
+  NotificationType,
   NotificationType0,
   type Position,
   type Range,
@@ -18,12 +19,14 @@ import {
 
 /* ── silverstripe/autoCloseTag ───────────────────────────────────────────── */
 
+/** Sent after each `>` that was typed. */
 export interface AutoCloseTagParams {
   textDocument: TextDocumentIdentifier;
-  /** Offset immediately *after* the triggering `>` character. */
+  /** Position immediately *after* the triggering `>` character. */
   position: Position;
 }
 
+/** What to insert. The answer is null when there is nothing to close. */
 export interface AutoCloseTagResult {
   /** Snippet body (uses `$0` tab-stop, no leading `<` because that was just typed). */
   snippet: string;
@@ -33,6 +36,7 @@ export interface AutoCloseTagResult {
   kind: 'html' | 'silverstripe';
 }
 
+/** Asks which closing tag belongs after the `>` that was just typed. */
 export const AutoCloseTagRequest: RequestType<
   AutoCloseTagParams,
   AutoCloseTagResult | null,
@@ -43,6 +47,7 @@ export const AutoCloseTagRequest: RequestType<
 
 /* ── silverstripe/reindex ────────────────────────────────────────────────── */
 
+/** What was found, to report to the user. */
 export interface ReindexResult {
   classCount: number;
   templateCount: number;
@@ -50,13 +55,28 @@ export interface ReindexResult {
   durationMs: number;
 }
 
+/** Asks to rebuild the whole index, whether or not anything changed. */
 export const ReindexRequest: RequestType0<ReindexResult, void> = new RequestType0<
   ReindexResult,
   void
 >('silverstripe/reindex');
 
+/* ── silverstripe/indexing ───────────────────────────────────────────────── */
+
+/** Where a full build of the index is.  `started` is always followed by one of the others. */
+export type IndexingStatus =
+  | { state: 'started' }
+  | { state: 'finished'; result: ReindexResult }
+  | { state: 'failed' };
+
+/** Sent when a full build starts and ends, but not for changes to a few files. */
+export const IndexingNotification: NotificationType<IndexingStatus> = new NotificationType<IndexingStatus>(
+  'silverstripe/indexing'
+);
+
 /* ── silverstripe/embeddedScript ─────────────────────────────────────────── */
 
+/** A place in a template, and what the user wants to know there. */
 export interface EmbeddedScriptParams {
   textDocument: TextDocumentIdentifier;
   position: Position;
@@ -90,13 +110,16 @@ export const IndexChangedNotification: NotificationType0 = new NotificationType0
 
 /* ── silverstripe/relatedFiles ───────────────────────────────────────────── */
 
+/** The active file, and the cursor, which may be on one template name of several. */
 export interface RelatedFilesParams {
   textDocument: TextDocumentIdentifier;
   position: Position;
 }
 
+/** A file to go to. */
 export interface RelatedFile {
   uri: string;
+  /** Class or file name. */
   label: string;
   /** Path below the workspace folder. */
   description: string;
@@ -110,6 +133,7 @@ export const RelatedFilesRequest: RequestType<RelatedFilesParams, RelatedFile[] 
 
 /* ── silverstripe/templateMap ────────────────────────────────────────────── */
 
+/** One template of the project, for the Template Map. */
 export interface TemplateNode {
   uri: string;
   /** Path below `templates/`, without the `Layout` or `Includes` folder. */
@@ -123,10 +147,12 @@ export interface TemplateNode {
   isUnused: boolean;
 }
 
+/** Every template of the project. */
 export interface TemplateMapResult {
   templates: TemplateNode[];
 }
 
+/** Asks for everything the Template Map shows. */
 export const TemplateMapRequest: RequestType0<TemplateMapResult, void> = new RequestType0<
   TemplateMapResult,
   void
@@ -134,12 +160,15 @@ export const TemplateMapRequest: RequestType0<TemplateMapResult, void> = new Req
 
 /* ── silverstripe/extractInclude ─────────────────────────────────────────── */
 
+/** Where to open a new include: next to the template, in its place, or not at all. */
 export type OpenAfter = 'beside' | 'active' | 'no';
 
+/** The template to extract from, which decides where includes may go. */
 export interface ExtractOptionsParams {
   textDocument: TextDocumentIdentifier;
 }
 
+/** What to ask the user before extracting. */
 export interface ExtractOptionsResult {
   /** Folders to offer, the configured ones first. */
   directories: { path: string; label: string }[];
@@ -147,9 +176,11 @@ export interface ExtractOptionsResult {
   ask: boolean;
 }
 
+/** Asks which folders to offer for a new include. */
 export const ExtractOptionsRequest: RequestType<ExtractOptionsParams, ExtractOptionsResult | null, void> =
   new RequestType<ExtractOptionsParams, ExtractOptionsResult | null, void>('silverstripe/extractOptions');
 
+/** What to extract, and the user's answers. */
 export interface ExtractIncludeParams {
   textDocument: TextDocumentIdentifier;
   range: Range;
@@ -158,10 +189,12 @@ export interface ExtractIncludeParams {
   directory: string;
 }
 
+/** The edit for the client to apply, or the reason there is none. */
 export type ExtractIncludeResult =
   | { edit: WorkspaceEdit; uri: string; openAfter: OpenAfter }
   /** Why it can't be done, to show to the user. */
   | { error: string };
 
+/** Asks for the edit that moves the selection into a new include. */
 export const ExtractIncludeRequest: RequestType<ExtractIncludeParams, ExtractIncludeResult | null, void> =
   new RequestType<ExtractIncludeParams, ExtractIncludeResult | null, void>('silverstripe/extractInclude');

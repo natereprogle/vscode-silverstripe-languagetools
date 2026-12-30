@@ -17,12 +17,45 @@ const { Workspace } = vscode.ConfigurationTarget;
 describe('project tools', function () {
   this.timeout(40_000);
 
+  /**
+   * The fixture site that VS Code was started with.
+   *
+   * @returns {string} Its path.
+   */
   const root = (): string => vscode.workspace.workspaceFolders![0].uri.fsPath;
+  /**
+   * The URI of a file in the site.
+   *
+   * @param {string} file - Path below the site.
+   * @returns {vscode.Uri} Its URI.
+   */
   const fileUri = (file: string): vscode.Uri => vscode.Uri.file(path.join(root(), file));
+  /**
+   * Changes a `silverstripe.*` setting of the workspace.
+   *
+   * @param {string} name - Name after `silverstripe.`.
+   * @param {unknown} value - New value, or undefined to remove it.
+   * @returns {Thenable<void>} Resolves once it is saved.
+   */
   const setting = (name: string, value: unknown): Thenable<void> =>
     vscode.workspace.getConfiguration('silverstripe').update(name, value, Workspace);
+  /**
+   * Opens a file of the site in an editor.
+   *
+   * @param {string} file - Path below the site.
+   * @returns {Promise<vscode.TextEditor>} The editor.
+   */
   const show = async (file: string): Promise<vscode.TextEditor> =>
     vscode.window.showTextDocument(await vscode.workspace.openTextDocument(fileUri(file)));
+  /**
+   * Tries again until there is a value, for up to ten seconds.
+   *
+   * @param {string} what - What is awaited, for the error message.
+   * @param {() => Thenable<T | undefined> | T | undefined} read - Returns the value, or
+   *   undefined when it is not there yet.
+   * @returns {Promise<T>} The value.
+   * @throws {Error} If it never comes.
+   */
   async function until<T>(what: string, read: () => Thenable<T | undefined> | T | undefined): Promise<T> {
     for (let i = 0; i < 100; i += 1) {
       const value = await read();
@@ -45,14 +78,26 @@ describe('project tools', function () {
 
   it('links PHP to the templates that use it, and follows unsaved edits', async () => {
     const editor = await show('app/src/Model/Person.php');
+    /**
+     * The links VS Code shows in the PHP file.
+     *
+     * @returns {Thenable<vscode.CodeLens[]>} All of them.
+     */
     const lenses = (): Thenable<vscode.CodeLens[]> =>
       vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', editor.document.uri);
+    /**
+     * The link to the templates of the class, if it is on this line.
+     *
+     * @param {number} line - Line number, from 0.
+     * @returns {Promise<vscode.CodeLens | undefined>} The link, or undefined.
+     */
     const find = async (line: number): Promise<vscode.CodeLens | undefined> =>
       (await lenses()).find((l) => /^Renders 2 templates/.test(l.command?.title ?? '') && l.range.start.line === line);
 
     const lens = await until('the link above the class', () => find(10));
     await vscode.commands.executeCommand(lens.command!.command, ...lens.command!.arguments!);
 
+    // Two new lines above the class should move its link down by two.
     await editor.edit((edit) => edit.insert(new vscode.Position(1, 0), '\n\n'));
     await until('the link to move', () => find(12));
     await vscode.commands.executeCommand('workbench.action.files.revert');
@@ -72,6 +117,7 @@ describe('project tools', function () {
       for (const text of '// DataList<SomeObject>') {
         await vscode.commands.executeCommand('type', { text });
       }
+      // Time for a closing tag to appear, which must not happen.
       await new Promise((resolve) => setTimeout(resolve, 1000));
       assert.strictEqual(document.lineAt(2).text, '// DataList<SomeObject>');
     } finally {
@@ -81,6 +127,13 @@ describe('project tools', function () {
 
   it('goes from a template to its PHP and back, to where the user was', async () => {
     const template = await show('app/templates/App/ProfileCard.ss');
+    /**
+     * Runs the command and waits for a file to open.
+     *
+     * @param {string} file - The file it should go to.
+     * @returns {Promise<vscode.TextEditor>} Its editor.
+     * @throws {Error} If another file, or none, opens.
+     */
     const go = async (file: string): Promise<vscode.TextEditor> => {
       await vscode.commands.executeCommand('silverstripe.goToRelated');
       return until(file, () => {
@@ -119,6 +172,7 @@ describe('project tools', function () {
       );
       assert.ok(list.items.some((i) => i.label === 'App/ProfileCard'));
 
+      // `App/XProfileCard` does not exist.
       await editor.edit((edit) => edit.insert(at, 'X'));
       await until('the warning', () =>
         vscode.languages.getDiagnostics(document.uri).find((d) => d.code === 'SS_W007')
@@ -145,6 +199,7 @@ describe('project tools', function () {
       );
       await vscode.commands.executeCommand(action.command!.command, ...action.command!.arguments!);
       const { insertSpaces, indentSize } = editor.options;
+      // The snippet follows the indentation of the editor it is inserted in.
       const indent = insertSpaces ? ' '.repeat(Number(indentSize)) : '\t';
       assert.strictEqual(document.getText().trim(), `<% if $Condition %>\n${indent}<h1>$Title</h1>\n<% end_if %>`);
       assert.strictEqual(document.getText(editor.selection), '$Condition');
@@ -155,6 +210,7 @@ describe('project tools', function () {
 
   it('extracts an include, saves it, and opens it', async () => {
     const { showInputBox } = vscode.window;
+    // Types the name of the include.
     vscode.window.showInputBox = (() => Promise.resolve('page title')) as typeof showInputBox;
     try {
       await setting('extractInclude.naming', 'PascalCase');
@@ -173,6 +229,7 @@ describe('project tools', function () {
       });
       await vscode.commands.executeCommand(actions.command!.command, ...actions.command!.arguments!);
 
+      // `page title` became `PageTitle` through the naming setting.
       assert.strictEqual(document.getText().trim(), '<% include PageTitle %>');
       const created = path.join(root(), 'app/templates/Includes/PageTitle.ss');
       assert.strictEqual(fs.readFileSync(created, 'utf8'), '<h1>$Title</h1>\n');
@@ -188,6 +245,14 @@ describe('project tools', function () {
   });
 
   it('arranges the template map', () => {
+    /**
+     * A template as the server describes it.
+     *
+     * @param {string} name - Its name, also used for its URI.
+     * @param {object} more - Properties that differ from an unused, empty page.
+     * @returns {{ uri: string; name: string; type: "main"; renderedBy: never[]; includes: never[]; isUnused: boolean; }}
+     *   The template.
+     */
     const node = (name: string, more: object = {}) => ({
       uri: `file:///${name}`,
       name,
@@ -197,7 +262,20 @@ describe('project tools', function () {
       isUnused: false,
       ...more,
     });
+    /**
+     * An include tag whose file exists.
+     *
+     * @param {string} name - The included template.
+     * @returns {{ name: string; uris: string[]; }} The name with its URI.
+     */
     const include = (name: string) => ({ name, uris: [`file:///${name}`] });
+    /**
+     * The map as text, with two spaces for each level.
+     *
+     * @param {MapItem[]} items - Rows of the tree.
+     * @param {number} depth - Level of these rows.
+     * @returns {string[]} One line for each row, with its description in brackets.
+     */
     const outline = (items: MapItem[], depth = 0): string[] =>
       items.flatMap((i) => [
         `${'  '.repeat(depth)}${i.label}${i.description ? ` (${i.description})` : ''}`,
@@ -229,6 +307,7 @@ describe('project tools', function () {
     );
   });
 
+  // Passes when neither command throws.
   it('shows the template map view', async () => {
     await vscode.commands.executeCommand('silverstripe.templateMap.focus');
     await vscode.commands.executeCommand('silverstripe.refreshTemplateMap');

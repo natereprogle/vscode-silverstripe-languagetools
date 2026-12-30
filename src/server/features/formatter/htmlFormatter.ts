@@ -8,6 +8,7 @@
 import { html_beautify, type HTMLBeautifyOptions } from 'js-beautify';
 import { VOID_ELEMENTS } from '../../../shared/constants';
 
+/** The options that js-beautify's HTML formatter is given. */
 export interface HtmlFormatOptions {
   /** Spaces per indent level (ignored when `useTabs` is true). */
   indentSize: number;
@@ -37,9 +38,14 @@ export interface HtmlFormatOptions {
  *
  * SilverStripe tags share the ERB token shape: anything between `<%` and `%>`
  * is opaque.
+ *
+ * @param {string} source - The template, with script and style bodies taken out.
+ * @param {HtmlFormatOptions} options - Indentation, wrapping and blank lines.
+ * @returns {string} The formatted text.
  */
 export function formatHtml(source: string, options: HtmlFormatOptions): string {
   const indentChar = options.useTabs ? '\t' : ' ';
+  // js-beautify counts characters, so one level is a single tab.
   const indentSize = options.useTabs ? 1 : options.indentSize;
 
   // `content_unformatted` replaces js-beautify's default list, so `pre` and

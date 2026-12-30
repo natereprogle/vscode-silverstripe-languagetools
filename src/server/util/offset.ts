@@ -11,7 +11,13 @@
  * which handle CRLF and unicode the same way.
  */
 
-/** 0-based line number for a character offset (counts `\n` only). */
+/**
+ * 0-based line number for a character offset (counts `\n` only).
+ *
+ * @param {string} source - The text.
+ * @param {number} offset - The offset.  Past the end, it counts as the end.
+ * @returns {number} The line, where the first is 0.
+ */
 export function lineAtOffset(source: string, offset: number): number {
   let line = 0;
   const limit = Math.min(offset, source.length);
@@ -23,16 +29,24 @@ export function lineAtOffset(source: string, offset: number): number {
   return line;
 }
 
+/** A place in a text. Both numbers start at 0. */
 export interface LineAndChar {
   line: number;
   character: number;
 }
 
-/** Combined helper — preferred when callers want both fields. */
+/**
+ * Combined helper — preferred when callers want both fields.
+ *
+ * @param {string} source - The text.
+ * @param {number} offset - The offset.  Brought within the text if it is outside.
+ * @returns {LineAndChar} The line, and the distance from its start.
+ */
 export function positionAt(source: string, offset: number): LineAndChar {
   const safe = Math.min(Math.max(0, offset), source.length);
   let line = 0;
   let lineStart = 0;
+  // Count the lines, and remember where the last one starts.
   for (let i = 0; i < safe; i++) {
     if (source[i] === '\n') {
       line += 1;

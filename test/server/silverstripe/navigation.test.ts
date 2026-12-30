@@ -14,6 +14,13 @@ import { completeTemplateName, findRenderedTemplates } from '../../../src/server
 import { findRelatedFiles } from '../../../src/server/features/silverstripe/relatedFiles';
 import { at, indexSite, open } from '../site';
 
+/**
+ * Text of a file.
+ *
+ * @param {string} file - Full path.
+ * @returns {string} Its text.
+ * @throws {Error} If it does not exist.
+ */
 const read = (file: string): string => fs.readFileSync(file, 'utf-8');
 
 describe('templates and PHP', () => {
@@ -22,7 +29,14 @@ describe('templates and PHP', () => {
     project = await indexSite();
   });
 
-  /** `|` marks the cursor. */
+  /**
+   * Opens PHP with a cursor.  `|` marks it.
+   *
+   * @param {string} marked - Source with `|` at the cursor.
+   * @param {string} file - Path below the site.
+   * @returns {{ document: TextDocument; filePath: string; offset: number; position: Position; }}
+   *   The document, its path, and the cursor as an offset and a position.
+   */
   function php(marked: string, file = 'app/src/New.php') {
     const offset = marked.indexOf('|');
     const { document, filePath } = open(file, marked.replace('|', ''), 'php');
@@ -30,11 +44,24 @@ describe('templates and PHP', () => {
   }
 
   describe('completion in PHP', () => {
+    /**
+     * Template names on offer in PHP.
+     *
+     * @param {string} marked - Code after `<?php`, with `|` at the cursor.
+     * @returns {{ document: TextDocument; items: CompletionItem[]; } | null} The document
+     *   and the items, or null when none are offered.
+     */
     const complete = (marked: string) => {
       const { document, position } = php(`<?php\n${marked}`);
       const list = completeTemplateName(document, position, project);
       return list && { document, items: list.items };
     };
+    /**
+     * The labels of those names.
+     *
+     * @param {string} marked - Code after `<?php`, with `|` at the cursor.
+     * @returns {string[] | null} The labels, or null.
+     */
     const labels = (marked: string) => complete(marked)?.items.map((i) => i.label) ?? null;
 
     it('offers names as PHP needs them', () => {
@@ -72,6 +99,12 @@ describe('templates and PHP', () => {
   });
 
   it('goes from a name in PHP to its files', () => {
+    /**
+     * Where a template name in PHP leads to.
+     *
+     * @param {string} marked - Code after `<?php`, with `|` at the cursor.
+     * @returns {string[]} The locations.
+     */
     const go = (marked: string): string[] => {
       const { document, offset } = php(`<?php\n${marked}`);
       return findRenderedTemplates(document.getText(), offset, project).map(at);
@@ -96,6 +129,16 @@ describe('templates and PHP', () => {
   });
 
   describe('go to the other side', () => {
+    /**
+     * What "Go to Template or PHP Class" leads to.
+     *
+     * @param {string} file - Path below the site.
+     * @param {string} language - `php` or `silverstripe`.
+     * @param {string} marked - Text with `|` at the cursor.  Defaults to the file itself,
+     *   with the
+     * cursor at its start.
+     * @returns {string[]} Label, path and line of each file.
+     */
     const related = (file: string, language: string, marked = `|${read(open(file, '').filePath)}`) => {
       const offset = marked.indexOf('|');
       const { document, filePath } = open(file, marked.replace('|', ''), language);
@@ -153,6 +196,12 @@ describe('templates and PHP', () => {
   });
 
   describe('hover', () => {
+    /**
+     * The hover text in a page.
+     *
+     * @param {string} marked - Source with `|` at the cursor.
+     * @returns {string} Its Markdown.
+     */
     const hover = (marked: string): string => {
       const offset = marked.indexOf('|');
       const { document, filePath } = open('app/templates/Page.ss', marked.replace('|', ''));

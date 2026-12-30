@@ -26,7 +26,8 @@
  *      ({@link registerRelated}), and draw the Template Map
  *      ({@link registerTemplateMap}).
  *
- *   5. Show what is new after an update ({@link announceUpdate}).
+ *   5. Show what is new after an update ({@link announceUpdate}), and
+ *      indexing progress in the status bar ({@link registerIndexStatus}).
  *
  *   6. Catch top-level errors and report them to the output channel so
  *      the user has a single place to look when something misbehaves.
@@ -41,6 +42,7 @@ import type { LanguageClient } from 'vscode-languageclient/node';
 import { createLanguageClient } from './lspClient';
 import { registerCommands } from './commands';
 import { askToIndex } from './indexPrompt';
+import { registerIndexStatus } from './indexStatus';
 import { registerIncludes } from './includes';
 import { registerRelated } from './related';
 import { registerSurround } from './surround';
@@ -49,25 +51,38 @@ import { registerTrace } from './trace';
 import { announceUpdate, registerWhatsNew } from './whatsNew';
 import { logError, logInfo } from './logger';
 
+/** The running client, kept so that it can be stopped. */
 let client: LanguageClient | null = null;
 
+/**
+ * Called by VS Code when the extension is first needed. Failures are logged and shown to
+ * the user.
+ *
+ * @param {vscode.ExtensionContext} context - Supplied by VS Code. Holds paths, stored
+ *   state, and what to dispose of.
+ * @returns {Promise<void>} When the language server is running, or has failed to start.
+ */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   logInfo('Activating SilverStripe extension.', {
     extensionPath: context.extensionPath,
   });
 
+  // Before the server, so that the page works even when that fails to start.
   registerWhatsNew(context);
   void announceUpdate(context);
 
   try {
     client = createLanguageClient(context);
 
+    // Everything that uses the client is registered before it starts.
     registerCommands(context, client);
+    registerIndexStatus(context, client);
     registerIncludes(context, client);
     registerRelated(context, client);
     registerSurround(context, client);
     registerTemplateMap(context, client);
 
+    // What comes next needs a running server.
     await client.start();
     registerTrace(context, client);
     logInfo('SilverStripe language server started.');
@@ -80,7 +95,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 }
 
+/**
+ * Called by VS Code when the extension is turned off or the window closes.
+ *
+ * @returns {Promise<void>} When the server has stopped.  A failure is only logged.
+ */
 export async function deactivate(): Promise<void> {
+  // Activation failed before there was a client.
   if (!client) {
     return;
   }

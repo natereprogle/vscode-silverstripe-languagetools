@@ -60,8 +60,14 @@ describe('autoClose.decideAutoClose', () => {
     assert.strictEqual(result?.snippet, '$0<% end_if %>');
   });
 
-  /** What is inserted at `|`. */
+  /**
+   * What is inserted at `|`.
+   *
+   * @param {string} text - Source with `|` just after the typed `>`.
+   * @returns {string | undefined} The closing tag, or undefined when there is none.
+   */
   const closer = (text: string): string | undefined =>
+    // Leaves out the `$0`, which is where a snippet puts the cursor.
     getAutoCloseInsertion(text.replace('|', ''), text.indexOf('|'))?.snippet.slice(2);
 
   it('closes an element inside one of the same kind', () => {

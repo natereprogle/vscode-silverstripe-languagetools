@@ -9,10 +9,22 @@ import { detectBackslashes } from '../../../src/server/features/diagnostics/rule
 import { runDiagnostics } from '../../../src/server/features/diagnostics/runDiagnostics';
 import { Project } from '../../../src/server/features/indexer/project';
 
+// Backslashes in these templates are kept as written.
 const raw = String.raw;
-/** The flagged text of each issue. */
+/**
+ * The flagged text of each issue.
+ *
+ * @param {string} source - Template source.
+ * @returns {string[]} From the first to the last backslash of each issue.
+ */
 const flagged = (source: string): string[] =>
   detectBackslashes(source).map((i) => source.slice(i.start, i.end));
+/**
+ * The flagged text of code inside `<script>`.
+ *
+ * @param {string} code - JavaScript.
+ * @returns {string[]} As {@link flagged}.
+ */
 const script = (code: string): string[] => flagged(`<script>\n${code}\n</script>`);
 
 describe('backslashRule', () => {
@@ -63,6 +75,7 @@ describe('backslashRule', () => {
   });
 
   it('honours ignore directives', () => {
+    // Only the second of two equal problems should be left.
     const source = '<script>\n<%-- silverstripe-ignore next-line --%>\na = /\\d/;\nb = /\\w/;\n</script>';
     const document = TextDocument.create('file:///t.ss', 'silverstripe', 1, source);
     assert.deepStrictEqual(

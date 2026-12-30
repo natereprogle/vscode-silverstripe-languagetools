@@ -7,7 +7,13 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 
 import { getFoldingRanges } from '../../../src/server/features/folding/folding';
 
-/** Folds as `first-last`, counting lines from 1 as the editor does. */
+/**
+ * Folds as `first-last`, counting lines from 1 as the editor does.
+ *
+ * @param {string[]} lines - Lines of the template.
+ * @param {string} eol - Line ending between them.
+ * @returns {string[]} One entry for each fold.
+ */
 function folds(lines: string[], eol = '\n'): string[] {
   const document = TextDocument.create('file:///a.ss', 'silverstripe', 1, lines.join(eol));
   return getFoldingRanges(document).map((r) => `${r.startLine + 1}-${r.endLine + 1}`);
@@ -64,6 +70,7 @@ describe('folding', () => {
   });
 
   it('keeps line numbers right after an emoji', () => {
+    // An emoji takes two units of a string, which must not shift what follows.
     const party = '\u{1F389}'.repeat(12);
     const style = ['<style>', '.a {', 'x: y', '}', '</style>'];
     assert.deepStrictEqual(folds([party, ...style, party, '', '', ...style]), ['2-5', '3-4', '10-13', '11-12']);

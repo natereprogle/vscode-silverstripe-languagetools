@@ -13,6 +13,7 @@ import {
 } from '../../../src/server/features/embedded/modeService';
 
 describe('CSS completion in templates', () => {
+  // `|` is where a property name is being typed.
   for (const body of [
     '.a { <% if $B %>col|<% end_if %> }',
     '.a { <% if $B %>x: y;<% else %>x: z;<% end_if %> col| }',
@@ -27,6 +28,7 @@ describe('CSS completion in templates', () => {
       const position = document.positionAt(source.indexOf('|'));
       assert.strictEqual(getModeAt(document, position), 'css');
       const virtual = buildVirtualDocument(document, 'css');
+      // Positions only match when the lengths do.
       assert.strictEqual(virtual.getText().length, document.getText().length);
       const { items } = getEmbeddedService('css').doComplete(virtual, position) as CompletionList;
       assert.ok(items.some((i) => i.label === 'color'));

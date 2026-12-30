@@ -18,8 +18,10 @@ describe('ssconfig.json in the editor', function () {
     fs.writeFileSync(file, '{\n  // A comment\n  "diagnostics": { "htmlComments": "off", "nope": "off", },\n}\n');
     const document = await vscode.workspace.openTextDocument(file);
     await vscode.window.showTextDocument(document);
+    // VS Code reports comments in plain `json` files.
     assert.strictEqual(document.languageId, 'jsonc');
 
+    // The schema is checked in the background, so wait for the first problem.
     let problems: vscode.Diagnostic[] = [];
     for (let i = 0; i < 100 && problems.length === 0; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 100));

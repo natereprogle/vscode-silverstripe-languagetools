@@ -12,18 +12,34 @@
 
 import type { Connection } from 'vscode-languageserver/node';
 
+/** Details added to a message, such as the file it is about. */
 export type LogContext = Record<string, unknown>;
 
+/** Where messages go. Null means the console. */
 let connection: Pick<Connection, 'console'> | null = null;
 
+/**
+ * Sends all further messages to the editor.
+ *
+ * @param {Pick<Connection, 'console'>} conn - The connection to write to.
+ * @returns {void} Nothing.
+ */
 export function setLoggerConnection(conn: Pick<Connection, 'console'>): void {
   connection = conn;
 }
 
+/**
+ * Puts a message and its details on one line.
+ *
+ * @param {string} message - What happened.
+ * @param {LogContext} context - Details, if any.
+ * @returns {string} The line to log.
+ */
 function format(message: string, context?: LogContext): string {
   if (!context || Object.keys(context).length === 0) {
     return message;
   }
+  // Logging must not fail, even for an object that refers to itself.
   try {
     return `${message} | context=${JSON.stringify(context)}`;
   } catch {
@@ -31,6 +47,13 @@ function format(message: string, context?: LogContext): string {
   }
 }
 
+/**
+ * Writes a message about the life of the server, such as a finished index.
+ *
+ * @param {string} message - What happened.
+ * @param {LogContext} context - Details, added as JSON.
+ * @returns {void} Nothing.
+ */
 export function logInfo(message: string, context?: LogContext): void {
   if (connection) {
     connection.console.info(format(message, context));
@@ -39,6 +62,14 @@ export function logInfo(message: string, context?: LogContext): void {
   }
 }
 
+/**
+ * Writes a message about a failure.
+ *
+ * @param {string} message - What failed.
+ * @param {unknown} error - What was thrown, written below the message.
+ * @param {LogContext} context - Details, added as JSON.
+ * @returns {void} Nothing.
+ */
 export function logError(
   message: string,
   error?: unknown,
@@ -53,6 +84,12 @@ export function logError(
   }
 }
 
+/**
+ * Describes anything that can be thrown, which need not be an `Error`.
+ *
+ * @param {unknown} error - What was thrown.
+ * @returns {string} Its stack if it has one, else the best description there is.
+ */
 function stringifyError(error: unknown): string {
   if (error instanceof Error) {
     return error.stack ?? `${error.name}: ${error.message}`;

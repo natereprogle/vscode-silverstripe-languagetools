@@ -14,6 +14,12 @@ import { Project } from '../../../src/server/features/indexer/project';
 import { TemplateIndex } from '../../../src/server/features/indexer/templateIndex';
 import { DEFAULTS } from '../../../src/server/settings';
 
+/**
+ * An index of templates that are not on disk.
+ *
+ * @param {Record<string, string>} files - Text by path, without `.ss`.
+ * @returns {TemplateIndex} The index.
+ */
 function index(files: Record<string, string>): TemplateIndex {
   const templates = new TemplateIndex();
   for (const [file, text] of Object.entries(files)) {
@@ -23,6 +29,14 @@ function index(files: Record<string, string>): TemplateIndex {
 }
 
 describe('SS_W006 unused include arguments', () => {
+  /**
+   * The arguments reported for a template that includes `Card`.
+   *
+   * @param {string} source - The template with the include tag.
+   * @param {string} card - Text of `Card`.
+   * @param {Record<string, string>} more - Other templates, as for {@link index}.
+   * @returns {string[]} Each name, with `-> suggestion` if there is one.
+   */
   const unused = (source: string, card: string, more: Record<string, string> = {}) =>
     detectUnusedArguments(source, index({ 'app/templates/Includes/Card': card, ...more })).map((i) =>
       i.suggestion ? `${i.name} -> ${i.suggestion}` : i.name
@@ -83,6 +97,14 @@ describe('SS_W006 unused include arguments', () => {
   it('can rename or remove the argument', () => {
     const project = new Project();
     project.templates = index({ 'app/templates/Includes/Card': '$Title $Link' });
+    /**
+     * Applies a fix for the only problem in a template.
+     *
+     * @param {string} source - Template source.
+     * @param {RegExp} title - Matches the title of the fix.
+     * @returns {string} The source afterwards.
+     * @throws {AssertionError} If there are other problems.
+     */
     const fix = (source: string, title: RegExp): string => {
       const document = TextDocument.create('file:///site/a.ss', 'silverstripe', 1, source);
       const diagnostics = runDiagnostics(document, project);
@@ -110,6 +132,12 @@ describe('SS_W007 missing templates in PHP', () => {
     'app/templates/Includes/Box': '',
     'app/templates/Emails/Welcome': '',
   });
+  /**
+   * The messages for one statement in a PHP method.
+   *
+   * @param {string} code - The statement, without its semicolon.
+   * @returns {string[]} One for each issue.
+   */
   const missing = (code: string) =>
     detectMissingTemplates(`<?php\nclass A {\n  function b() {\n    ${code};\n  }\n}\n`, templates).map((i) => i.message);
 
@@ -170,6 +198,12 @@ describe('SS_W007 missing templates in PHP', () => {
   it('only runs on PHP, and needs templates to compare with', () => {
     const project = new Project();
     const source = "<?php\n$x->renderWith('Nope');\n<% if $A %>";
+    /**
+     * Diagnostics for the same text in either language.
+     *
+     * @param {string} language - `php` or `silverstripe`.
+     * @returns {(string | number | undefined)[]} Their codes.
+     */
     const codes = (language: string) =>
       runDiagnostics(TextDocument.create('file:///site/a.php', language, 1, source), project).map((d) => d.code);
     assert.deepStrictEqual(codes('php'), []);

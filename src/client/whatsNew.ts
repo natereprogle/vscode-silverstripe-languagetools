@@ -23,20 +23,45 @@ import {
 } from './changelog';
 import { logError } from './logger';
 
+/** Where the last version shown to the user is remembered. */
 const SEEN = 'whatsNew.version';
+/** The command that opens the page, also used as the type of its panel. */
 const COMMAND = 'silverstripe.whatsNew';
+/** Where the links to issues and the full changelog go. */
 const REPOSITORY = 'https://github.com/natereprogle/vscode-silverstripe-languagetools';
 
+/** The open page, if any.  There is never more than one. */
 let panel: vscode.WebviewPanel | undefined;
 
+/**
+ * Registers the command that opens the page.
+ *
+ * @param {vscode.ExtensionContext} context - The extension's context, which closes the
+ *   page on deactivation.
+ * @returns {void} Nothing.
+ * @throws {Error} When the command exists already.
+ */
 export function registerWhatsNew(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand(COMMAND, () => showWhatsNew(context)),
-    { dispose: () => panel?.dispose() }
+    {
+      /**
+       * Closes the page along with the extension.
+       *
+       * @returns {void} Nothing.
+       */
+      dispose: () => panel?.dispose() }
   );
 }
 
-/** Opens the page if this version has something the user has not been shown. */
+/**
+ * Opens the page if this version has something the user has not been shown.
+ *
+ * @param {vscode.ExtensionContext} context - The extension's context, for its version and
+ *   stored state.
+ * @returns {Promise<void>} When the page is open, or need not be. Failures are only
+ *   logged.
+ */
 export async function announceUpdate(context: vscode.ExtensionContext): Promise<void> {
   try {
     const { version } = context.extension.packageJSON as { version: string };
@@ -44,6 +69,7 @@ export async function announceUpdate(context: vscode.ExtensionContext): Promise<
     if (seen === version) {
       return;
     }
+    // A version with only fixes is not worth interrupting anyone for.
     const isNews = hasNews(seen, version, readReleases(await readChangelog(context.extensionUri)));
     // A page that opens by itself would take the focus from the tests.
     if (!isNews || context.extensionMode === vscode.ExtensionMode.Test) {
@@ -59,11 +85,19 @@ export async function announceUpdate(context: vscode.ExtensionContext): Promise<
   }
 }
 
+/**
+ * Opens the page, or brings it to the front if it is already open.
+ *
+ * @param {vscode.ExtensionContext} context - The extension's context, for its files.
+ * @returns {Promise<void>} When the page has its contents.
+ * @throws {Error} When the page can't be made.  The empty panel is closed first.
+ */
 async function showWhatsNew(context: vscode.ExtensionContext): Promise<void> {
   if (panel) {
     panel.reveal();
     return;
   }
+  // The page may only load files from these two folders.
   const [icons, images] = ['icons', 'docs/images'].map((p) => vscode.Uri.joinPath(context.extensionUri, p));
   const created = vscode.window.createWebviewPanel(
     COMMAND,
@@ -74,6 +108,7 @@ async function showWhatsNew(context: vscode.ExtensionContext): Promise<void> {
       localResourceRoots: [icons, images],
     }
   );
+  // Kept so that asking again shows the same page, until it is closed.
   panel = created;
   created.onDidDispose(() => (panel = undefined));
   created.iconPath = vscode.Uri.joinPath(icons, 'icon.png');
@@ -85,17 +120,36 @@ async function showWhatsNew(context: vscode.ExtensionContext): Promise<void> {
   }
 }
 
+/**
+ * The page's HTML.  Its security policy only allows our own images and the one style
+ * element that has the nonce.
+ *
+ * @param {vscode.ExtensionContext} context - The extension's context, for its version and
+ *   files.
+ * @param {vscode.Webview} webview - The view it will be shown in, which decides the URLs
+ *   of the images.
+ * @returns {Promise<string>} The complete HTML document.
+ * @throws {Error} When the changelog can't be read or its Markdown can't be rendered.
+ */
 export async function renderPage(context: vscode.ExtensionContext, webview: vscode.Webview): Promise<string> {
   const { id, packageJSON } = context.extension;
   const { version } = packageJSON as { version: string };
+  /**
+   * The URL by which the page can load one of the extension's files.
+   *
+   * @param {string[]} path - The parts of the path below the extension's folder.
+   * @returns {string} The URL.
+   */
   const asset = (...path: string[]): string =>
     webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, ...path)).toString();
+  // Everything shown is rendered first, and then put into the template below.
   const releases = readReleases(await readChangelog(context.extensionUri));
   const highlights = readHighlights(releases, version);
   const sections = await Promise.all(
     highlights.map((h) => renderHighlight(h, h.image && asset('docs', 'images', h.image.file)))
   );
   const changes = await Promise.all(releases.map((r) => renderRelease(r, r.version === version, highlights)));
+  // Marks the page's own style element as the only one allowed.
   const nonce = crypto.randomUUID();
 
   return `<!DOCTYPE html>
@@ -136,7 +190,16 @@ export async function renderPage(context: vscode.ExtensionContext, webview: vsco
 </html>`;
 }
 
+/**
+ * One illustrated addition.
+ *
+ * @param {Highlight} highlight - What to show.
+ * @param {string} source - The URL of its picture, if it has one.
+ * @returns {Promise<string>} The HTML of the section.
+ * @throws {Error} When the Markdown can't be rendered.
+ */
 async function renderHighlight({ title, text, image }: Highlight, source?: string): Promise<string> {
+  // Titles are not run through the Markdown renderer, so only `code` is handled.
   const heading = escapeHtml(title).replace(/`([^`]+)`/g, '<code>$1</code>');
   return `<section>
     <h2>${heading}</h2>
@@ -145,11 +208,22 @@ async function renderHighlight({ title, text, image }: Highlight, source?: strin
   </section>`;
 }
 
+/**
+ * One version of the changelog, which can be collapsed.
+ *
+ * @param {Release} release - The version.
+ * @param {boolean} isOpen - Whether it starts opened.
+ * @param {Highlight[]} highlights - What is shown at the left, so that it is not repeated
+ *   here.
+ * @returns {Promise<string>} The HTML of the version.
+ * @throws {Error} When the Markdown can't be rendered.
+ */
 async function renderRelease(
   { version, date, markdown }: Release,
   isOpen: boolean,
   highlights: Highlight[]
 ): Promise<string> {
+  // Each kind of change gets a CSS class, which adds the label.
   const parts = await Promise.all(
     labelChanges(withoutIllustrations(markdown, highlights)).map(
       async (part) => `<div class="changes ${part.kind}">${await renderMarkdown(part.markdown)}</div>`
@@ -161,16 +235,42 @@ async function renderRelease(
   </details>`;
 }
 
+/**
+ * Uses VS Code's built-in Markdown extension, so no renderer has to be bundled.
+ *
+ * @param {string} markdown - The text to render.
+ * @returns {Thenable<string>} The HTML.
+ * @throws {Error} The promise rejects when that extension is turned off.
+ */
 function renderMarkdown(markdown: string): Thenable<string> {
   return vscode.commands.executeCommand<string>('markdown.api.render', markdown);
 }
 
+/**
+ * Makes text safe to put in HTML, attributes in double quotes included.
+ *
+ * @param {string} text - Any text.
+ * @returns {string} The text with the special characters as numeric entities.
+ */
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-/** Packaging renames the file, which matters where file names are case-sensitive. */
+/**
+ * Packaging renames the file, which matters where file names are case-sensitive.
+ *
+ * @param {vscode.Uri} root - The extension's folder.
+ * @returns {Promise<string>} The contents of the changelog.
+ * @throws {Error} When there is none under either name.
+ */
 async function readChangelog(root: vscode.Uri): Promise<string> {
+  /**
+   * Reads one file as text.
+   *
+   * @param {string} name - The file's name.
+   * @returns {Promise<string>} Its contents.
+   * @throws {Error} When it can't be read.
+   */
   const read = async (name: string): Promise<string> =>
     new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, name)));
   try {
@@ -180,10 +280,18 @@ async function readChangelog(root: vscode.Uri): Promise<string> {
   }
 }
 
+/**
+ * A link that runs a VS Code command.  It must be listed in `enableCommandUris`.
+ *
+ * @param {string} command - The command's identifier.
+ * @param {string} argument - The one argument to run it with.
+ * @returns {string} The address for the link.
+ */
 function commandUri(command: string, argument: string): string {
   return `command:${command}?${encodeURIComponent(JSON.stringify([argument]))}`;
 }
 
+/** The page's CSS. Colours come from the user's theme, through VS Code's variables. */
 const STYLES = `
 * { box-sizing: border-box; }
 body { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 34vw, 480px); height: 100vh; margin: 0; padding: 0; font-size: 14px; line-height: 1.6; }

@@ -1,0 +1,6 @@
+# Commits for `git blame` to skip, because they only change comments or layout.
+# GitHub reads this file by itself.  Locally, run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Document the whole codebase
+812fa13aeae61bd68c50020298867ca7eff92e3a

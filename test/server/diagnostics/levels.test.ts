@@ -13,6 +13,13 @@ import type { DiagnosticLevels } from '../../../src/server/settings';
 import { indexSite, open } from '../site';
 
 const ROOT = path.join(__dirname, '..', '..', '..', '..');
+/**
+ * Reads a JSON file of this repository.
+ *
+ * @param {string} file - Path below the root.
+ * @returns {any} The parsed contents.
+ * @throws {Error} If it does not exist or is not valid.
+ */
 const readJson = (file: string) => JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf-8'));
 
 // One problem for each rule.
@@ -31,6 +38,13 @@ const { document } = open(
 );
 const { document: php } = open('app/src/New.php', "<?php $this->renderWith('Missing');", 'php');
 let project: Project;
+/**
+ * The severity each rule reports its problem with.
+ *
+ * @param {DiagnosticLevels} levels - Configured levels.  Without them, each rule uses its
+ *   default.
+ * @returns {any} Severity by code: 1 error, 2 warning, 3 information, 4 hint.
+ */
 const severities = (levels?: DiagnosticLevels) =>
   Object.fromEntries(
     [document, php].flatMap((d) => runDiagnostics(d, project, levels)).map((d) => [d.code, d.severity])
@@ -67,6 +81,12 @@ describe('diagnostic levels', () => {
 
   it('lists every rule in package.json', () => {
     const expected = Object.fromEntries(DIAGNOSTIC_RULES.map((r) => [r.setting, r.defaultLevel]));
+    /**
+     * The default of each setting.
+     *
+     * @param {[string, { default: string }][]} entries - Settings by name.
+     * @returns {{ [k: string]: string; }} Default by name.
+     */
     const defaults = (entries: [string, { default: string }][]) =>
       Object.fromEntries(entries.map(([name, { default: level }]) => [name, level]));
     const prefix = 'silverstripe.diagnostics.';

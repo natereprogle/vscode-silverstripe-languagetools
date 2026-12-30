@@ -12,6 +12,14 @@ import * as vscode from 'vscode';
 
 const DIR = path.join(__dirname, '..', '..', '..', 'tmp');
 
+/**
+ * Writes a template to disk and opens it in an editor.
+ *
+ * @param {string} name - File name.
+ * @param {string} marked - Source with `|` at the cursor.
+ * @returns {Promise<{ document: vscode.TextDocument; editor: vscode.TextEditor; position: vscode.Position; }>}
+ *   The document, its editor, and the position of the cursor.
+ */
 async function open(name: string, marked: string) {
   const offset = marked.indexOf('|');
   fs.mkdirSync(DIR, { recursive: true });
@@ -22,6 +30,14 @@ async function open(name: string, marked: string) {
   return { document, editor, position: document.positionAt(offset) };
 }
 
+/**
+ * What VS Code offers to complete at a position.
+ *
+ * @param {vscode.Uri} uri - The document.
+ * @param {vscode.Position} position - Where to complete.
+ * @returns {Promise<string[]>} The labels, without the plain words VS Code suggests from
+ *   the text.
+ */
 async function labels(uri: vscode.Uri, position: vscode.Position): Promise<string[]> {
   const list = await vscode.commands.executeCommand<vscode.CompletionList>(
     'vscode.executeCompletionItemProvider',
@@ -33,7 +49,16 @@ async function labels(uri: vscode.Uri, position: vscode.Position): Promise<strin
     .map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
 }
 
-/** VS Code's JavaScript support takes a few seconds to start. */
+/**
+ * VS Code's JavaScript support takes a few seconds to start.
+ *
+ * @param {vscode.Uri} uri - The document.
+ * @param {vscode.Position} position - Where to complete.
+ * @param {string} label - The one to wait for.
+ * @returns {Promise<string[]>} The labels once `label` is among them, or the last ones
+ *   after about 15
+ * seconds.
+ */
 async function waitForLabel(uri: vscode.Uri, position: vscode.Position, label: string): Promise<string[]> {
   for (let i = 0; i < 60; i += 1) {
     const found = await labels(uri, position);
@@ -63,6 +88,7 @@ describe('JavaScript inside <script>', function () {
 
   it('knows browser APIs, and shows hover and parameters', async () => {
     const { document, position } = await open('script-dom.ss', '<script>\ndocument.querySelector(|)\n</script>\n');
+    // Inside `querySelector`, three characters before the cursor.
     const name = position.translate(0, -3);
     assert.ok((await waitForLabel(document.uri, name, 'querySelector')).includes('querySelector'));
 
@@ -82,6 +108,8 @@ describe('JavaScript inside <script>', function () {
     const { document, position } = await open('script-clean.ss', '<script>\nvar a = <% if $B %>1<% end_if %>;\na.|\n</script>\n');
     await labels(document.uri, position);
     await new Promise((resolve) => setTimeout(resolve, 1500));
+    // The script is a document of its own, whose problems would show in the Problems
+    // view.
     const others = vscode.languages.getDiagnostics().filter(([uri, d]) => uri.scheme === 'silverstripe-script' && d.length > 0);
     assert.deepStrictEqual(others, []);
   });

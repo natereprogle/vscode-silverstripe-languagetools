@@ -27,8 +27,17 @@ import { startOf } from './references';
 const TYPING_RE = new RegExp(
   `(?:${RENDER_CALL})\\s*(\\[|array\\s*\\()?(?:\\s*(?:'[^'\\n]*'|"[^"\\n]*"|[\\w\\\\:$]+)\\s*,)*\\s*(['"])([\\w\\\\/-]*)$`
 );
+/** How far back from the cursor to look for the start of the call. */
 const MAX_CALL_LENGTH = 2000;
 
+/**
+ * Template names for the string being typed, or null when it does not name one.
+ *
+ * @param {TextDocument} document - The PHP file.
+ * @param {Position} position - Position of the cursor.
+ * @param {Pick<Project, 'templates'>} project - The project's indexes.
+ * @returns {CompletionList | null} The suggestions, or null.
+ */
 export function completeTemplateName(
   document: TextDocument,
   position: Position,
@@ -37,20 +46,26 @@ export function completeTemplateName(
   const source = document.getText();
   const offset = document.offsetAt(position);
   const before = source.slice(Math.max(0, offset - MAX_CALL_LENGTH), offset);
+  // See whether the cursor is in a template's name, and not in a comment.
   const typing = TYPING_RE.exec(before);
   const line = before.slice(before.lastIndexOf('\n') + 1);
   if (!typing || /^\s*(?:\/\/|\*|\/\*|#)/.test(line)) {
     return null;
   }
+  // `list` is set inside `['A', 'B']`.  `typed` is the name so far.
   const [, list, , typed] = typing;
   // Without a list, a comma means this is a later argument.
   if (!list && !/\(\s*['"][\w\\/-]*$/.test(typing[0])) {
     return null;
   }
 
+  // Replace the whole name, including what is after the cursor.
   const after = /^[\w\\/-]*/.exec(source.slice(offset))![0];
   const range = { start: document.positionAt(offset - typed.length), end: document.positionAt(offset + after.length) };
+  // Follow the separator already typed, a slash or backslashes.
   const separator = /\\+/.exec(typed)?.[0] ?? '/';
+  // Collect each name once.  A page often has both a main template and a layout, and
+  // themes repeat names.
   const names = new Map<string, { detail: string; isOwn: boolean }>();
   for (const template of templates.all()) {
     const isLayout = template.type === 'Layout';
@@ -67,6 +82,7 @@ export function completeTemplateName(
   return {
     isIncomplete: false,
     items: [...names].map(([name, { detail, isOwn }]) => {
+      // Insert with the separator in use, and filter by that same spelling.
       const written = name.split('/').join(separator);
       return {
         label: name,
@@ -80,7 +96,15 @@ export function completeTemplateName(
   };
 }
 
-/** The files behind the template name under the cursor. */
+/**
+ * The files behind the template name under the cursor.
+ *
+ * @param {string} source - Text of the PHP file.
+ * @param {number} offset - Offset of the cursor.
+ * @param {Pick<Project, 'templates'>} project - The project's indexes.
+ * @returns {Location[]} The start of each file, or an empty array when the cursor is not
+ *   on a template's name.
+ */
 export function findRenderedTemplates(
   source: string,
   offset: number,

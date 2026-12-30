@@ -22,6 +22,14 @@ const PAGE = 'app/templates/Page.ss';
 const PERSON = 'app/templates/App/Model/Person.ss';
 const project = new Project();
 
+/**
+ * Opens a template with a cursor.
+ *
+ * @param {string} file - Path below the site.
+ * @param {string} marked - Source with `|` at the cursor.
+ * @returns {{ source: string; offset: number; filePath: string; document: TextDocument; position: Position; }}
+ *   The document, its text and path, and the cursor as an offset and a position.
+ */
 function cursor(file: string, marked: string) {
   const offset = marked.indexOf('|');
   const source = marked.replace('|', '');
@@ -30,12 +38,27 @@ function cursor(file: string, marked: string) {
   return { source, offset, filePath, document, position: document.positionAt(offset) };
 }
 
+/**
+ * What is offered at the cursor.
+ *
+ * @param {string} file - Path below the site.
+ * @param {string} marked - Source with `|` at the cursor.
+ * @returns {string[] | null} The labels, or null when HTML, CSS or JavaScript should
+ *   answer.
+ */
 function completions(file: string, marked: string): string[] | null {
   const { document, position, filePath } = cursor(file, marked);
   const list = provideSilverStripeCompletions(document, position, filePath, project);
   return list && list.items.map((i) => i.label);
 }
 
+/**
+ * Where Go to Definition leads.
+ *
+ * @param {string} file - Path below the site.
+ * @param {string} marked - Source with `|` at the cursor.
+ * @returns {string[]} `path:line` for each location.
+ */
 function definitions(file: string, marked: string): string[] {
   const { source, offset, filePath } = cursor(file, marked);
   return findDefinitions(source, offset, filePath, project).map(
@@ -43,12 +66,27 @@ function definitions(file: string, marked: string): string[] {
   );
 }
 
+/**
+ * The hover text at the cursor.
+ *
+ * @param {string} file - Path below the site.
+ * @param {string} marked - Source with `|` at the cursor.
+ * @returns {string} Its Markdown, or an empty string.
+ */
 function hover(file: string, marked: string): string {
   const { document, position, filePath } = cursor(file, marked);
   const contents = provideSilverStripeHover(document, position, filePath, project)?.contents;
   return (contents as { value: string } | undefined)?.value ?? '';
 }
 
+/**
+ * Checks that names are on offer.  There may be others.
+ *
+ * @param {string[] | null} actual - What is offered.
+ * @param {string[]} expected - Names that must be there.
+ * @returns {void} Nothing.
+ * @throws {AssertionError} If one is missing.
+ */
 function includesAll(actual: string[] | null, ...expected: string[]): void {
   for (const name of expected) {
     assert.ok(actual?.includes(name), `expected ${name} in ${JSON.stringify(actual)}`);
@@ -102,6 +140,7 @@ describe('SilverStripe features on a real site layout', () => {
 
   describe('annotations', () => {
     const LOOSE = 'app/templates/Includes/Loose.ss';
+    // A comment that declares a plain value, a list, an object and a name without a type.
     const vars = [
       '<%--',
       '  @var string $Tagline  Shown under the title',
@@ -132,6 +171,12 @@ describe('SilverStripe features on a real site layout', () => {
     });
 
     it('needs $Top or $Up inside a loop, as in SilverStripe', () => {
+      /**
+       * Puts text inside a loop over `$Staff`.
+       *
+       * @param {string} s - The text.
+       * @returns {string} The template source.
+       */
       const inLoop = (s: string): string => `${vars}<% loop $Staff %>${s}<% end_loop %>`;
       assert.ok(!completions(LOOSE, inLoop('$|'))?.includes('Tagline'));
       includesAll(completions(LOOSE, inLoop('$Top.|')), 'Tagline');
@@ -181,6 +226,12 @@ describe('SilverStripe features on a real site layout', () => {
     });
 
     it('follows $Up and $Top', () => {
+      /**
+       * Puts text two scopes deep: in a post, then in its writer.
+       *
+       * @param {string} s - The text.
+       * @returns {string} The template source.
+       */
       const wrap = (s: string): string => `<% loop $Posts %><% with $Writer %>${s}<% end_with %><% end_loop %>`;
       includesAll(completions(PERSON, wrap('$Up.|')), 'Heading');
       includesAll(completions(PERSON, wrap('$Top.|')), 'Name');
@@ -275,6 +326,12 @@ describe('SilverStripe features on a real site layout', () => {
   });
 
   describe('signature help', () => {
+    /**
+     * Signature help at the cursor.
+     *
+     * @param {string} marked - Source with `|` at the cursor.
+     * @returns {SignatureHelp | null} The help, or null.
+     */
     const signature = (marked: string) => {
       const { source, offset, filePath } = cursor(PAGE, marked);
       return provideSignatureHelp(source, offset, filePath, project);
@@ -295,6 +352,7 @@ describe('SilverStripe features on a real site layout', () => {
 
     it('stays on a variadic parameter and includes docs', () => {
       const [format] = signature('$Created.Format("a", 1, 2, |)')!.signatures;
+      // There are two parameters, and the second takes all remaining arguments.
       assert.strictEqual(format.activeParameter, 1);
       assert.strictEqual(format.parameters![0].documentation, 'CLDR pattern');
     });

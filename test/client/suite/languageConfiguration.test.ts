@@ -48,6 +48,9 @@ describe('language-configuration.json', () => {
 /**
  * Strip `//` and `/* ... *\/` comments from JSON.  VS Code accepts JSON5-ish
  * language-config files, but `JSON.parse` does not.
+ *
+ * @param {string} input - JSON with comments.
+ * @returns {string} The same JSON without them.
  */
 function stripJsonComments(input: string): string {
   return input

@@ -138,6 +138,7 @@ src/
     embeddedScript.ts                  asks VS Code's JavaScript support inside <script>
     autoCloseBridge.ts                 `>` keystroke -> silverstripe/autoCloseTag
     indexPrompt.ts                     asks whether to index a project
+    indexStatus.ts                     indexing progress in the status bar
     trace.ts                           applies silverstripe.trace.server
     whatsNew.ts                        the What's New page, made from CHANGELOG.md
     changelog.ts                       reads it; explains how to illustrate a change (pure)
@@ -325,8 +326,9 @@ are not indexed.
   (`SS_E001`, `SS_W001`, `SS_H001`).  Per-feature constants exported
   from a rule file follow `CODE_<NAME>` (`CODE_MISSING_DOLLAR`).
 - **Comments.**  File-level docstrings explain *why* a module exists
-  and how it fits.  Keep inline comments rare and focused on
-  surprising behaviour.
+  and how it fits.  Docstrings must include parameter types, return types,
+  and exceptions.  Use inline comments to explain code so cognitive load
+  remains low.
 - **No emojis in source.**  They sneak into log messages and confuse
   greps.  Markdown documentation may use them sparingly.
 - **Logging.**  Use the structured logger

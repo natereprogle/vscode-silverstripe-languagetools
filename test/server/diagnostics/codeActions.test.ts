@@ -14,9 +14,30 @@ import { runDiagnostics } from '../../../src/server/features/diagnostics/runDiag
 import { Project } from '../../../src/server/features/indexer/project';
 import { DEFAULTS } from '../../../src/server/settings';
 
+/**
+ * A document with this text.
+ *
+ * @param {string} source - Template source.
+ * @returns {TextDocument} The document.
+ */
 const open = (source: string) => TextDocument.create('file:///t.ss', 'silverstripe', 1, source);
+/**
+ * Every diagnostic, without anything indexed.
+ *
+ * @param {string} source - Template source.
+ * @returns {Diagnostic[]} The diagnostics.
+ */
 const diagnose = (source: string): Diagnostic[] => runDiagnostics(open(source), new Project());
 
+/**
+ * The lightbulb entries for a range.
+ *
+ * @param {string} source - Template source.
+ * @param {Range} range - The selection.  Defaults to the first diagnostic.
+ * @param {Diagnostic[]} diagnostics - The diagnostics in it.  Defaults to all in the
+ *   file.
+ * @returns {CodeAction[]} The entries.
+ */
 function actions(source: string, range?: Range, diagnostics = diagnose(source)) {
   const document = open(source);
   return buildCodeActions(
@@ -30,12 +51,28 @@ function actions(source: string, range?: Range, diagnostics = diagnose(source)) 
   );
 }
 
+/**
+ * Applies one of those entries.
+ *
+ * @param {string} source - Template source.
+ * @param {RegExp} title - Matches its title.
+ * @param {Range} range - The selection.
+ * @returns {string} The source afterwards.
+ * @throws {AssertionError} If it is not offered.
+ */
 function apply(source: string, title: RegExp, range?: Range): string {
   const action = actions(source, range).find((a) => title.test(a.title));
   assert.ok(action, `no quick fix matching ${title}`);
   return TextDocument.applyEdits(open(source), action.edit!.changes!['file:///t.ss']);
 }
 
+/**
+ * A selection over several lines.
+ *
+ * @param {number} from - First line, from 0.
+ * @param {number} to - Last line.
+ * @returns {Range} The range.
+ */
 const lines = (from: number, to: number): Range => ({
   start: { line: from, character: 0 },
   end: { line: to, character: 1 },
@@ -43,6 +80,12 @@ const lines = (from: number, to: number): Range => ({
 
 describe('quick fixes', () => {
   it('reports each rule with its code', () => {
+    /**
+     * The codes of all diagnostics.
+     *
+     * @param {string} source - Template source.
+     * @returns {(string | number | undefined)[]} One for each.
+     */
     const codes = (source: string) => diagnose(source).map((d) => d.code);
     assert.deepStrictEqual(codes('<% if $A %>'), ['SS_E001']);
     assert.deepStrictEqual(codes('<% end_if %>'), ['SS_E001']);
@@ -67,6 +110,7 @@ describe('quick fixes', () => {
     const fixed = apply(source, /prefix: all instances/);
     assert.strictEqual(
       fixed,
+      // `$$` is how a replacement writes a single `$`.
       source.replace('Foo && Bar', '$$Foo && $$Bar').replace('Items', '$$Items')
     );
     assert.deepStrictEqual(diagnose(fixed), []);
