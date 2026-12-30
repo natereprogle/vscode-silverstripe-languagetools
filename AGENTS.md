@@ -70,7 +70,7 @@ repository.  Internalise them before any change.
    `define(["require", "exports", "./relative/path"], …)` cannot be
    followed by esbuild and was the original reason for the previous
    `external: [...]` list, which is now empty.  `.vscodeignore`
-   excludes `node_modules/`.  The published `.vsix` is ~500 KB.
+   excludes `node_modules/`.  The published `.vsix` is ~1.1 MB, half of it pictures.
    If you add a new runtime dependency, **try to bundle it first**.
    Only externalise if `esbuild` truly can't follow the import graph;
    in that case add the package to both `esbuild.js`'s `external`
@@ -136,6 +136,8 @@ src/
     autoCloseBridge.ts                 `>` keystroke -> silverstripe/autoCloseTag
     indexPrompt.ts                     asks whether to index a project
     trace.ts                           applies silverstripe.trace.server
+    whatsNew.ts                        the What's New page: highlights and CHANGELOG.md
+    highlights.ts                      its pictures and text; rewrite for each minor version
     logger.ts                          shared "SilverStripe Language Tools" channel
   server/                              Language Server
     server.ts                          capabilities and every request handler
@@ -354,12 +356,12 @@ When working on this codebase, follow this order:
 - Don't move the bug-fix sites (`unclosedBlockRule.ts` and
   `ssFormatter.ts`).  Their locations are referenced from the regression tests.
 - Don't change the diagnostic codes (`SS_E001`, `SS_W001`, `SS_W002`,
-  `SS_W003`, `SS_W004`, `SS_W005`, `SS_H001`, `SS_H002`, `SS_H003`).  External tooling and the user's existing
+  `SS_W003`, `SS_W004`, `SS_W005`, `SS_H001`, `SS_H002`).  External tooling and the user's existing
   `silverstripe-ignore` directives reference them by name.
 - Don't *remove* `node_modules/` from `.vscodeignore` unless you also
   externalise a runtime dependency from `esbuild.js`.  As of v2 the
   server bundles every runtime dep into `dist/server/server.js`, so
-  the `.vsix` is ~500 KB; shipping `node_modules` again would re-add
+  the `.vsix` is ~1.1 MB; shipping `node_modules` again would re-add
   ~10 MB of pre-bundled JavaScript for no benefit.
 
 ---

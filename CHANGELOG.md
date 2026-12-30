@@ -22,10 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Outline, breadcrumbs, and templates in Go to Symbol in Workspace.**
 - **Translations**: completion, hover and Go to Definition for `<%t %>`.
 - `SS_H002` reports names the class does not have, with a suggestion.
-- `SS_H003` reports relations read inside a loop, which run a query for each item.
 - `SS_W004` reports text fields printed without the right escaping.
 - `SS_W005` reports translations with no text to show.
 - A quick fix that creates a missing include (`SS_W002`).
+- **What's New**, a page that opens after an update that adds something.  Turn it off
+  with `silverstripe.whatsNew.showAfterUpdates`.
 - Completion for `<%t`, `require themedCSS`, `require themedJavascript` and
   `base_tag`.
 

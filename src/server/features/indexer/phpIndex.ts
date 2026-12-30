@@ -195,11 +195,6 @@ export class PhpIndex {
     return this.mentioned.has(last(name));
   }
 
-  /** Whether any project code passes this relation to `eagerLoad()`. */
-  isEagerLoaded(relation: string): boolean {
-    return [...this.classes.values()].some((c) => !isFramework(c) && c.eagerLoads.includes(relation));
-  }
-
   /** A class with its ancestors, traits and extensions, most specific first. */
   private composition(fqcn: string): { classes: PhpClass[]; complete: boolean } {
     const seen = new Set<PhpClass>();

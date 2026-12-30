@@ -67,8 +67,6 @@ export interface PhpClass {
   isDynamic: boolean;
   /** Names its code may give to a template, e.g. `customise(['Total' => 1])`. */
   providedNames: string[];
-  /** Relations passed to `eagerLoad()`, one name each. */
-  eagerLoads: string[];
 }
 
 const OPAQUE_RE =
@@ -133,7 +131,6 @@ export function parsePhp(content: string, filePath: string): PhpClass[] {
       literals: [],
       isDynamic: false,
       providedNames: [],
-      eagerLoads: [],
     };
     const add = (offset: number, member: Omit<PhpMember, 'owner' | 'filePath' | 'line' | 'character'>): void => {
       cls.members.push({ ...member, owner: fqcn, filePath, ...position(offset) });
@@ -316,12 +313,6 @@ function readTemplateData(code: string, text: string, start: number, end: number
       if (data && !/^\s*(?:\[|array\s*\()/.test(code.slice(...data))) {
         cls.isDynamic = true;
       }
-    }
-  }
-  for (const m of within(/->\s*eagerLoad\s*\(/g, code, start, end)) {
-    const open = m.index + m[0].length - 1;
-    for (const chain of text.slice(open, matchBracket(code, open)).matchAll(/['"]([\w.]+)['"]/g)) {
-      cls.eagerLoads.push(...chain[1].split('.'));
     }
   }
 }

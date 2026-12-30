@@ -35,13 +35,11 @@
  *   • {@link missingTranslationRule} — SS_W005, translation key with nothing to show.
  *   • {@link htmlCommentRule}      — SS_H001, HTML comment hint.
  *   • {@link unknownVariableRule}  — SS_H002, name the class does not have.
- *   • {@link queryInLoopRule}      — SS_H003, relation read once per item.
  */
 
 import { backslashRule } from './backslashRule';
 import { missingDollarRule } from './missingDollarRule';
 import { missingTranslationRule } from './missingTranslationRule';
-import { queryInLoopRule } from './queryInLoopRule';
 import { riskyOutputRule } from './riskyOutputRule';
 import { unclosedBlockRule } from './unclosedBlockRule';
 import { unknownVariableRule } from './unknownVariableRule';
@@ -58,5 +56,4 @@ export const DIAGNOSTIC_RULES: ReadonlyArray<DiagnosticRule> = [
   missingTranslationRule,
   htmlCommentRule,
   unknownVariableRule,
-  queryInLoopRule,
 ];

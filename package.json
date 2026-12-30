@@ -386,18 +386,6 @@
           "default": "hint",
           "markdownDescription": "Variables the template's class does not have, such as a misspelled name (`SS_H002`). Only reported when the class is known and nothing adds names at runtime, such as `__get` or `customise()`. `ssconfig.json` takes precedence."
         },
-        "silverstripe.diagnostics.queriesInLoops": {
-          "type": "string",
-          "enum": [
-            "off",
-            "hint",
-            "information",
-            "warning",
-            "error"
-          ],
-          "default": "hint",
-          "markdownDescription": "Relations read inside a loop, which run a query for each item (`SS_H003`). `ssconfig.json` takes precedence."
-        },
         "silverstripe.index.enabled": {
           "type": [
             "boolean",
@@ -437,6 +425,12 @@
           "pattern": "^[\\w-]+$",
           "markdownDescription": "Language to show for `<%t %>` translations, as its file is named: `en`, `de` or `en_GB`. Installed packages only have this language and English indexed."
         },
+        "silverstripe.whatsNew.showAfterUpdates": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Open the **What's New** page after an update that adds something."
+        },
         "silverstripe.trace.server": {
           "type": "string",
           "enum": [
@@ -471,6 +465,11 @@
         "title": "Refresh Template Map",
         "category": "SilverStripe",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "silverstripe.whatsNew",
+        "title": "What's New",
+        "category": "SilverStripe"
       }
     ],
     "jsonValidation": [

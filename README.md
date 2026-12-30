@@ -10,6 +10,8 @@ template and what `$Foo` means inside a given `<% loop %>`.  The first time
 you open a project, it asks whether to index it, and keeps itself up to date from
 then on.
 
+![Typing a loop: completion offers the page's articles, and closing tags appear by themselves](docs/images/completion.gif)
+
 ---
 
 ## Features
@@ -56,10 +58,14 @@ When something can't be worked out, say so in a template comment:
 
 ### Parameter hints
 
+![Parameter hints for $Published.Format(), with the PHP documentation](docs/images/parameter-hints.png)
+
 Typing `(` or `,` in `$Image.Fill(300, 200)` shows the PHP method's parameters
 and highlights the current one, including inside nested calls and attributes.
 
 ### Inline types
+
+![A template with the type shown after each loop, with and if](docs/images/inline-types.png)
 
 `<% loop $Posts %>` reads as `<% loop $Posts: Post %>`, and conditions show types
 too: `<% if $Author: Person %>`.  `Cmd/Ctrl+Click` a type to open its class.
@@ -67,6 +73,8 @@ Nothing is shown when a type is unknown.  Choose where they appear with
 `silverstripe.inlayHints.*`.
 
 ### Links between PHP and templates
+
+![A PHP class with "Used in 2 templates" above its fields](docs/images/php-links.png)
 
 Above each template: **Rendered by PersonController** and **Included in 4
 templates**.  Above PHP classes, fields and methods: **Used in 3 templates**.
@@ -76,6 +84,8 @@ Turn either off with `silverstripe.codeLens.*`.
 every template that uses them.
 
 ### Template map
+
+![The SilverStripe Templates view, with classes, includes and a template that may be unused](docs/images/template-map.png)
 
 **SilverStripe Templates** in the Explorer shows each class, the templates it
 renders, and what those include.  It also lists templates that nothing seems to
@@ -87,6 +97,8 @@ Blocks and includes appear in the Outline and breadcrumbs, and **Go to Symbol in
 Workspace** finds templates by name.
 
 ### Extract to include
+
+![Extracting part of a loop to a new include, with $Up.Title passed as an argument](docs/images/extract-include.gif)
 
 Select some markup and choose **Extract to include** from the lightbulb.  You give it a
 name, and the selection moves to a new file with an `<% include %>` in its place.
@@ -122,6 +134,8 @@ nested method arguments.  This also works inside HTML attributes, `<script>` and
 
 ### Formatting
 
+![Formatting a messy template, including its script](docs/images/format.gif)
+
 **Format Document** indents HTML and SilverStripe blocks together, and formats
 the JavaScript and CSS in `<script>` and `<style>` around the directives in them.
 It leaves `<pre>`, `<textarea>` and JavaScript template literals as you wrote
@@ -146,6 +160,8 @@ around.  Turn this off with `silverstripe.autoRename.htmlTags`.
 
 ### Diagnostics and quick fixes
 
+![$Titel is reported as unknown, and a quick fix changes it to $Title](docs/images/quick-fix.gif)
+
 | Code      | Name                 | Default | Description |
 | --------- | -------------------- | ------- | ----------- |
 | `SS_E001` | `unclosedBlocks`     | Error   | A block is never closed, or an `<% end_* %>` has no matching opener. |
@@ -156,7 +172,6 @@ around.  Turn this off with `silverstripe.autoRename.htmlTags`.
 | `SS_W005` | `missingTranslations` | Warning | `<%t Some.KEY %>` with no default text and no entry in a language file. |
 | `SS_H001` | `htmlComments`       | Hint    | An HTML comment is used where a template comment (`<%-- --%>`), which visitors can't see, may fit. |
 | `SS_H002` | `unknownVariables`   | Hint    | A name the class does not have, such as `$Titel`, with the closest match. |
-| `SS_H003` | `queriesInLoops`     | Hint    | A relation read inside a `<% loop %>`, which runs a query for each item. |
 
 Blocks are matched by nesting, as SilverStripe does it.  Indentation never causes
 an error; it only helps decide which tag to point at when one really is missing.
@@ -190,12 +205,6 @@ quiet when:
 - the template is rendered for another object, as in `$form->setTemplate()`
 
 For anything else that is set at runtime, declare it with `@var`.
-
-#### Queries in loops (`SS_H003`)
-
-Relations passed to `eagerLoad()` anywhere in the project, and loops inside
-`<% cached %>`, are not reported.  Loops are only followed within one template, not
-into its includes.
 
 #### Quick Fixes
 
@@ -244,6 +253,7 @@ into its includes.
 | `silverstripe.reindexProject` | SilverStripe: Re-index SilverStripe Project        | Rebuilds the index from scratch. Rarely needed, since it updates itself. |
 | `silverstripe.extractInclude` | SilverStripe: Extract to Include                   | Moves the selection into a new include.                                     |
 | `silverstripe.refreshTemplateMap` | SilverStripe: Refresh Template Map             | Reloads the template map.  It also updates itself.                          |
+| `silverstripe.whatsNew`       | SilverStripe: What's New                           | Opens the page that is shown after an update.                               |
 
 ---
 
@@ -357,7 +367,6 @@ in a folder or in its `Includes` folder.  You are told if a folder can't work.
 | `silverstripe.diagnostics.missingTranslations` | `"warning"` |
 | `silverstripe.diagnostics.htmlComments` | `"hint"` |
 | `silverstripe.diagnostics.unknownVariables` | `"hint"` |
-| `silverstripe.diagnostics.queriesInLoops` | `"hint"` |
 
 Allowed values are `off`, `hint`, `information`, `warning` and `error`.
 
@@ -370,6 +379,12 @@ Allowed values are `off`, `hint`, `information`, `warning` and `error`.
 | `silverstripe.index.exclude`        | `string[]` | `["**/node_modules/**", "**/cache/**", "**/.git/**"]` | Glob patterns to skip.                                                                            |
 | `silverstripe.index.includeFolders` | `string[]` | `[]`                                                  | When not empty, only PHP in these workspace-relative folders is indexed.                          |
 | `silverstripe.index.locale`         | `string`   | `"en"`                                                | Language to show for translations.  Installed packages only have this one and English indexed.    |
+
+### What's New
+
+| Setting | Type | Default | Description |
+| ------- | ---- | ------- | ----------- |
+| `silverstripe.whatsNew.showAfterUpdates` | `boolean` | `true` | Open **What's New** after an update that adds something. |
 
 ### LSP tracing
 

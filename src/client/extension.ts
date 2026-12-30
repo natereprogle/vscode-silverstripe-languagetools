@@ -24,7 +24,9 @@
  *      ({@link registerIncludes}), and draw the Template Map
  *      ({@link registerTemplateMap}).
  *
- *   5. Catch top-level errors and report them to the output channel so
+ *   5. Show what is new after an update ({@link announceUpdate}).
+ *
+ *   6. Catch top-level errors and report them to the output channel so
  *      the user has a single place to look when something misbehaves.
  *
  * Deactivation cleanly stops the language client — the underlying child
@@ -40,6 +42,7 @@ import { askToIndex } from './indexPrompt';
 import { registerIncludes } from './includes';
 import { registerTemplateMap } from './templateMap';
 import { registerTrace } from './trace';
+import { announceUpdate, registerWhatsNew } from './whatsNew';
 import { logError, logInfo } from './logger';
 
 let client: LanguageClient | null = null;
@@ -48,6 +51,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   logInfo('Activating SilverStripe extension.', {
     extensionPath: context.extensionPath,
   });
+
+  registerWhatsNew(context);
+  void announceUpdate(context);
 
   try {
     client = createLanguageClient(context);

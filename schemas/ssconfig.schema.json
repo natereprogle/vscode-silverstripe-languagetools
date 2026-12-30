@@ -190,19 +190,6 @@
           "default": "hint",
           "markdownDescription": "Variables the template's class does not have, such as a misspelled name (`SS_H002`). Only reported when the class is known and nothing adds names at runtime, such as `__get` or `customise()`.",
           "description": "Variables the template's class does not have, such as a misspelled name (`SS_H002`). Only reported when the class is known and nothing adds names at runtime, such as `__get` or `customise()`."
-        },
-        "queriesInLoops": {
-          "type": "string",
-          "enum": [
-            "off",
-            "hint",
-            "information",
-            "warning",
-            "error"
-          ],
-          "default": "hint",
-          "markdownDescription": "Relations read inside a loop, which run a query for each item (`SS_H003`).",
-          "description": "Relations read inside a loop, which run a query for each item (`SS_H003`)."
         }
       }
     },

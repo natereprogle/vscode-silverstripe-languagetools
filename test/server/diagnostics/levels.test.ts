@@ -47,7 +47,6 @@ describe('diagnostic levels', () => {
       SS_W005: 2,
       SS_H001: 4,
       SS_H002: 4,
-      SS_H003: 4,
     });
   });
 

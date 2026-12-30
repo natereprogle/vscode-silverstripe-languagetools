@@ -187,34 +187,6 @@ describe('rules that use the PHP index', () => {
     });
   });
 
-  describe('SS_H003 queries in loops', () => {
-    const CODE = 'SS_H003';
-    const loop = (body: string): string => `<% loop $Related %>${body}<% end_loop %>`;
-
-    it('reports a relation once for each loop', () => {
-      assert.deepStrictEqual(found(CODE, loop('$Title $Author.Name $Author.Bio')), ['Author']);
-      assert.deepStrictEqual(found(CODE, loop('<% with $Author %>$Name<% loop $Posts %><% end_loop %><% end_with %>')), ['Author', 'Posts']);
-    });
-
-    it('ignores what is read once', () => {
-      assert.deepStrictEqual(found(CODE, '$Author.Name <% loop $Author.Posts %>$Heading<% end_loop %>'), []);
-      assert.deepStrictEqual(found(CODE, loop('$Up.Author.Name $Top.Author.Name $AuthorID')), []);
-    });
-
-    it('ignores cached loops, but not uncached parts of them', () => {
-      assert.deepStrictEqual(found(CODE, `<% cached 'a' %>${loop('$Author.Name')}<% end_cached %>`), []);
-      assert.deepStrictEqual(
-        found(CODE, `<% cached 'a' %><% uncached %>${loop('$Author.Name')}<% end_uncached %><% end_cached %>`),
-        ['Author']
-      );
-    });
-
-    it('ignores relations that are loaded with the list', () => {
-      addPhp('Loader', "class Loader { function go() { return Page::get()->eagerLoad('Author.Posts'); } }");
-      assert.deepStrictEqual(found(CODE, loop('$Author.Name')), []);
-    });
-  });
-
   describe('SS_W005 missing translations', () => {
     const CODE = 'SS_W005';
 
