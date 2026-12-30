@@ -47,7 +47,8 @@ repository.  Internalise them before any change.
 
 4. **Adding a new diagnostic = touching one registry file.**  Append
    to `src/server/features/diagnostics/rules/index.ts`, and list its
-   setting in `package.json` and `schemas/ssconfig.schema.json`.  The runner in
+   setting in `package.json` and `schemas/ssconfig.schema.json`.  A rule checks
+   templates unless it sets `language: 'php'`.  The runner in
    `runDiagnostics.ts` picks it up automatically.  If you find yourself
    editing `runDiagnostics.ts` or `codeActions.ts` to add a rule, stop —
    you're doing it wrong.
@@ -131,6 +132,8 @@ src/
     lspClient.ts                       client configuration and file watchers
     commands.ts                        forceFormat, reindexProject
     includes.ts                        prompts for Extract to include; shows references
+    surround.ts                        inserts the blocks of Surround with
+    related.ts                         Go to Template or PHP Class
     templateMap.ts                     the Template Map view
     embeddedScript.ts                  asks VS Code's JavaScript support inside <script>
     autoCloseBridge.ts                 `>` keystroke -> silverstripe/autoCloseTag
@@ -163,10 +166,11 @@ src/
         lookup.ts                      parses $Foo.Bar(1).Baz
         bareNames.ts                   variables written without a `$`
         scopedLookups.ts               every variable with the scopes it is read in
-        {annotations,builtins,memberNames,translate}.ts
+        {annotations,builtins,includeArguments,memberNames,translate}.ts
       silverstripe/{keywords,completion,hover,definition,signatureHelp}.ts
+      silverstripe/{phpTemplates,relatedFiles}.ts   template names in PHP; there and back
       silverstripe/{inlayHints,codeLens,references,symbols,templateMap}.ts
-      refactor/                        Extract to include, create a missing include
+      refactor/                        Extract to include, create a missing include, Surround with
       embedded/{modeService,linkedTags,htmlMode,cssMode,jsMode}.ts
       folding/folding.ts               what can be collapsed
       autoClose/decideAutoClose.ts     insert what closer, if any
@@ -356,7 +360,7 @@ When working on this codebase, follow this order:
 - Don't move the bug-fix sites (`unclosedBlockRule.ts` and
   `ssFormatter.ts`).  Their locations are referenced from the regression tests.
 - Don't change the diagnostic codes (`SS_E001`, `SS_W001`, `SS_W002`,
-  `SS_W003`, `SS_W004`, `SS_W005`, `SS_H001`, `SS_H002`).  External tooling and the user's existing
+  `SS_W003`, `SS_W004`, `SS_W005`, `SS_W006`, `SS_W007`, `SS_H001`, `SS_H002`).  External tooling and the user's existing
   `silverstripe-ignore` directives reference them by name.
 - Don't *remove* `node_modules/` from `.vscodeignore` unless you also
   externalise a runtime dependency from `esbuild.js`.  As of v2 the

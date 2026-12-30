@@ -8,7 +8,8 @@
  *  - SS_W002 (missing include) → "Create ...", one for each configured folder
  *  - SS_W004 (risky output) → escape it properly
  *  - SS_H002 (unknown variable) → use the suggested name, or declare it
- *  - A selection            → "Extract to include..."
+ *  - SS_W006 (unused argument) → use the suggested name, or remove it
+ *  - A selection            → "Extract to include...", "Surround with ..."
  *  - SS_H001 (HTML comment) → "Replace with `<%-- … --%>`" (this + all)
  *  - Any SS diagnostic    → "Add `silverstripe-ignore` directive" variants
  */
@@ -33,11 +34,13 @@ import {
 } from './rules/htmlCommentRule';
 import { CODE_RISKY_OUTPUT, detectRiskyOutput } from './rules/riskyOutputRule';
 import { CODE_UNKNOWN_VARIABLE, type UnknownVariableData } from './rules/unknownVariableRule';
+import { CODE_UNUSED_ARGUMENT, type UnusedArgumentData } from './rules/unusedArgumentRule';
 import { CODE_UNRESOLVED_INCLUDE } from './rules/unresolvedIncludeRule';
 import { DIAGNOSTIC_SOURCE } from '../../../shared/constants';
 import type { ExtractIncludeSettings } from '../../settings';
 import type { Project } from '../indexer/project';
 import { getCreateIncludeActions, getExtractAction } from '../refactor/refactorActions';
+import { getSurroundActions } from '../refactor/surroundWith';
 import { scopedLookups } from '../template/scopedLookups';
 
 export interface CodeActionContext {
@@ -51,7 +54,10 @@ export function buildCodeActions(
   { project, extractInclude }: CodeActionContext
 ): CodeAction[] {
   const filePath = URI.parse(document.uri).fsPath;
-  const actions: CodeAction[] = getExtractAction(document, params, extractInclude);
+  const actions: CodeAction[] = [
+    ...getExtractAction(document, params, extractInclude),
+    ...getSurroundActions(document, params.range),
+  ];
   const seenHtmlAll = { added: false };
   let seenDollarAll = false;
   let seenBackslashAll = false;
@@ -80,6 +86,9 @@ export function buildCodeActions(
     }
     if (diag.code === CODE_UNKNOWN_VARIABLE) {
       actions.push(...fixUnknownVariable(document, diag));
+    }
+    if (diag.code === CODE_UNUSED_ARGUMENT) {
+      actions.push(...fixUnusedArgument(document, diag));
     }
     if (diag.code === CODE_HTML_COMMENT) {
       actions.push(replaceHtmlCommentSingle(document, diag));
@@ -202,13 +211,7 @@ function fixUnknownVariable(document: TextDocument, diag: Diagnostic): CodeActio
   }
   const actions: CodeAction[] = [];
   if (data.suggestion) {
-    actions.push({
-      title: `Change to "${data.suggestion}"`,
-      kind: CodeActionKind.QuickFix,
-      diagnostics: [diag],
-      isPreferred: true,
-      edit: { changes: { [document.uri]: [{ range: diag.range, newText: data.suggestion }] } },
-    });
+    actions.push(changeTo(document, diag, data.suggestion));
   }
   if (data.canDeclare) {
     // Some comments only count on line 1, so go below any that is there.
@@ -228,6 +231,32 @@ function fixUnknownVariable(document: TextDocument, diag: Diagnostic): CodeActio
     });
   }
   return actions;
+}
+
+function fixUnusedArgument(document: TextDocument, diag: Diagnostic): CodeAction[] {
+  const data = diag.data as UnusedArgumentData | undefined;
+  if (!data) {
+    return [];
+  }
+  return [
+    ...(data.suggestion ? [changeTo(document, diag, data.suggestion)] : []),
+    {
+      title: `Remove "${data.name}"`,
+      kind: CodeActionKind.QuickFix,
+      diagnostics: [diag],
+      edit: { changes: { [document.uri]: [{ range: data.removal, newText: '' }] } },
+    },
+  ];
+}
+
+function changeTo(document: TextDocument, diag: Diagnostic, name: string): CodeAction {
+  return {
+    title: `Change to "${name}"`,
+    kind: CodeActionKind.QuickFix,
+    diagnostics: [diag],
+    isPreferred: true,
+    edit: { changes: { [document.uri]: [{ range: diag.range, newText: name }] } },
+  };
 }
 
 function replaceHtmlCommentSingle(

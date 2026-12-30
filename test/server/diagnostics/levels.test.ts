@@ -21,6 +21,7 @@ const { document } = open(
   [
     '<% if Foo %>',
     '<% include Missing %>',
+    '<% include PersonBox Nope=1 %>',
     '<script>/\\d/</script>',
     '<!-- a -->',
     '$Titel $Title.RAW',
@@ -28,9 +29,12 @@ const { document } = open(
     '<% loop $Related %>$Author.Name<% end_loop %>',
   ].join('\n')
 );
+const { document: php } = open('app/src/New.php', "<?php $this->renderWith('Missing');", 'php');
 let project: Project;
 const severities = (levels?: DiagnosticLevels) =>
-  Object.fromEntries(runDiagnostics(document, project, levels).map((d) => [d.code, d.severity]));
+  Object.fromEntries(
+    [document, php].flatMap((d) => runDiagnostics(d, project, levels)).map((d) => [d.code, d.severity])
+  );
 
 describe('diagnostic levels', () => {
   before(async () => {
@@ -45,6 +49,8 @@ describe('diagnostic levels', () => {
       SS_W003: 2,
       SS_W004: 2,
       SS_W005: 2,
+      SS_W006: 2,
+      SS_W007: 2,
       SS_H001: 4,
       SS_H002: 4,
     });

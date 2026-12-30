@@ -76,6 +76,8 @@ export const EmbeddedScriptRequest: RequestType<EmbeddedScriptParams, string | n
 export const SHOW_REFERENCES_COMMAND = 'silverstripe.showReferences';
 /** Arguments: document URI, `Range`. */
 export const EXTRACT_INCLUDE_COMMAND = 'silverstripe.extractInclude';
+/** Arguments: document URI, `Range`, and a snippet cut where one level of indentation goes. */
+export const SURROUND_COMMAND = 'silverstripe.surroundWith';
 /** Arguments: file URI, {@link OpenAfter}. */
 export const OPEN_INCLUDE_COMMAND = 'silverstripe.openInclude';
 
@@ -85,6 +87,26 @@ export const OPEN_INCLUDE_COMMAND = 'silverstripe.openInclude';
 export const IndexChangedNotification: NotificationType0 = new NotificationType0(
   'silverstripe/indexChanged'
 );
+
+/* ── silverstripe/relatedFiles ───────────────────────────────────────────── */
+
+export interface RelatedFilesParams {
+  textDocument: TextDocumentIdentifier;
+  position: Position;
+}
+
+export interface RelatedFile {
+  uri: string;
+  label: string;
+  /** Path below the workspace folder. */
+  description: string;
+  /** Left out when there is no better place than where the user last was. */
+  position?: Position;
+}
+
+/** From a template, the PHP that renders it.  From PHP, the templates it renders. */
+export const RelatedFilesRequest: RequestType<RelatedFilesParams, RelatedFile[] | null, void> =
+  new RequestType<RelatedFilesParams, RelatedFile[] | null, void>('silverstripe/relatedFiles');
 
 /* ── silverstripe/templateMap ────────────────────────────────────────────── */
 

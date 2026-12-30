@@ -79,6 +79,80 @@ describe('project tools', function () {
     }
   });
 
+  it('goes from a template to its PHP and back, to where the user was', async () => {
+    const template = await show('app/templates/App/ProfileCard.ss');
+    const go = async (file: string): Promise<vscode.TextEditor> => {
+      await vscode.commands.executeCommand('silverstripe.goToRelated');
+      return until(file, () => {
+        const editor = vscode.window.activeTextEditor;
+        return editor?.document.uri.fsPath === fileUri(file).fsPath ? editor : undefined;
+      });
+    };
+    template.selection = new vscode.Selection(0, 3, 0, 3);
+    const php = await go('app/src/Model/Person.php');
+    assert.match(php.document.lineAt(php.selection.active.line).text, /renderWith\('App\/ProfileCard'\)/);
+    // The cursor is on the name, so there is only one way back.
+    const back = await go('app/templates/App/ProfileCard.ss');
+    assert.strictEqual(back.selection.active.character, 3);
+  });
+
+  it('offers template names in PHP, warns, and follows them', async () => {
+    const editor = await show('app/src/Model/Person.php');
+    const { document } = editor;
+    try {
+      const at = document.positionAt(document.getText().indexOf('ProfileCard'));
+      const links = await until('the definition', async () => {
+        const found = await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+          'vscode.executeDefinitionProvider',
+          document.uri,
+          at
+        );
+        return found.length > 0 ? found : undefined;
+      });
+      const [target] = links.map((l) => ('uri' in l ? l.uri : l.targetUri));
+      assert.strictEqual(target.fsPath, fileUri('app/templates/App/ProfileCard.ss').fsPath);
+
+      const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+        'vscode.executeCompletionItemProvider',
+        document.uri,
+        at
+      );
+      assert.ok(list.items.some((i) => i.label === 'App/ProfileCard'));
+
+      await editor.edit((edit) => edit.insert(at, 'X'));
+      await until('the warning', () =>
+        vscode.languages.getDiagnostics(document.uri).find((d) => d.code === 'SS_W007')
+      );
+    } finally {
+      await vscode.commands.executeCommand('workbench.action.files.revert');
+    }
+  });
+
+  it('surrounds a selection, ready to type the condition', async () => {
+    const editor = await show('app/templates/Layout/Page.ss');
+    const { document } = editor;
+    try {
+      const range = document.lineAt(0).range;
+      const action = await until('the refactoring', async () =>
+        (
+          await vscode.commands.executeCommand<vscode.CodeAction[]>(
+            'vscode.executeCodeActionProvider',
+            document.uri,
+            range,
+            'refactor.surround'
+          )
+        ).find((a) => a.title === 'Surround with <% if %>')
+      );
+      await vscode.commands.executeCommand(action.command!.command, ...action.command!.arguments!);
+      const { insertSpaces, indentSize } = editor.options;
+      const indent = insertSpaces ? ' '.repeat(Number(indentSize)) : '\t';
+      assert.strictEqual(document.getText().trim(), `<% if $Condition %>\n${indent}<h1>$Title</h1>\n<% end_if %>`);
+      assert.strictEqual(document.getText(editor.selection), '$Condition');
+    } finally {
+      await vscode.commands.executeCommand('workbench.action.files.revert');
+    }
+  });
+
   it('extracts an include, saves it, and opens it', async () => {
     const { showInputBox } = vscode.window;
     vscode.window.showInputBox = (() => Promise.resolve('page title')) as typeof showInputBox;

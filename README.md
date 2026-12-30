@@ -80,8 +80,18 @@ Above each template: **Rendered by PersonController** and **Included in 4
 templates**.  Above PHP classes, fields and methods: **Used in 3 templates**.
 Turn either off with `silverstripe.codeLens.*`.
 
+**Go to Template or PHP Class** takes you from a template to the PHP that renders it,
+and back: `Alt+O`, or `Ctrl+Option+O` on a Mac.  From an include, it goes to the
+templates that include it.  When there are several, you choose.
+
 **Find All References** works on variables, includes, and PHP members, and lists
 every template that uses them.
+
+### Template names in PHP
+
+In `renderWith('App/Card')`, `new SSViewer(...)`, `setTemplate()` and similar calls,
+template names are completed, and `Cmd/Ctrl+Click` opens the template.  A name that
+matches no template is [reported](#missing-templates-ss_w007).
 
 ### Template map
 
@@ -115,6 +125,13 @@ template around it don't reach inside.  Those are passed as arguments for you:
 
 Where the file goes, how it is named, what is passed and more are all
 [configurable](#new-includes), for you or for the whole project.
+
+### Surround with
+
+Select some markup and choose **Surround with `<% if %>`**, `loop`, `with` or `cached`
+from the lightbulb.  The condition is selected, ready to type over.  It works on
+whole lines, part of a line, and inside attributes, and is only offered when the
+selection doesn't cut a tag or block in half.
 
 ### Translations
 
@@ -170,6 +187,8 @@ around.  Turn this off with `silverstripe.autoRename.htmlTags`.
 | `SS_W003` | `backslashes`        | Warning | A single backslash that SilverStripe will remove, e.g. `\d` in a script's regex. |
 | `SS_W004` | `riskyOutput`        | Warning | A text field printed without the right escaping: `$Title.RAW`, or `$Title` in a `<script>` without `.JS`. |
 | `SS_W005` | `missingTranslations` | Warning | `<%t Some.KEY %>` with no default text and no entry in a language file. |
+| `SS_W006` | `unusedArguments`    | Warning | An include is passed something it never uses, such as `Titel=$Title`. |
+| `SS_W007` | `missingTemplates`   | Warning | PHP renders a template that does not exist, such as `renderWith('App/Crad')`. |
 | `SS_H001` | `htmlComments`       | Hint    | An HTML comment is used where a template comment (`<%-- --%>`), which visitors can't see, may fit. |
 | `SS_H002` | `unknownVariables`   | Hint    | A name the class does not have, such as `$Titel`, with the closest match. |
 
@@ -206,6 +225,25 @@ quiet when:
 
 For anything else that is set at runtime, declare it with `@var`.
 
+#### Unused arguments (`SS_W006`)
+
+SilverStripe ignores an argument the include doesn't read.  Any mention of the name
+in the include counts as a use, and so does declaring it with `@var`.  Arguments
+don't reach includes nested inside it, so using it there doesn't count.  When
+several themes have the include, none of them may use it.
+
+#### Missing templates (`SS_W007`)
+
+This checks PHP files.  `renderWith()` needs the whole path below `templates/`, so an
+include is `'Includes/Card'`, and a layout needs its page: `['HomePage', 'Page']`.
+It stays quiet when:
+
+- any part of the name is worked out at runtime
+- the call has a list, and at least one of its templates exists
+- the call is `setTemplate()`, which other libraries have as well
+
+To ignore one, put `// <%-- silverstripe-ignore next-line --%>` above it.
+
 #### Quick Fixes
 
 | Fix                                                       | Triggered by               |
@@ -216,7 +254,8 @@ For anything else that is set at runtime, declare it with `@var`.
 | **Escape backslashes: this instance** *(preferred)*       | `SS_W003`                  |
 | **Escape backslashes: all instances in file**             | `SS_W003` (two or more)    |
 | **Remove `.RAW`** or **Escape with `.JS`** *(preferred)*  | `SS_W004`                  |
-| **Change to** the closest name *(preferred)*              | `SS_H002`                  |
+| **Remove** the argument                                   | `SS_W006`                  |
+| **Change to** the closest name *(preferred)*              | `SS_W006`, `SS_H002`       |
 | **Declare with `@var`**                                   | `SS_H002`                  |
 | **Replace HTML comments: this instance** *(preferred)*    | `SS_H001`                  |
 | **Replace HTML comments: all instances in file**          | `SS_H001`                  |
@@ -252,6 +291,8 @@ For anything else that is set at runtime, declare it with `@var`.
 | `silverstripe.forceFormat`    | SilverStripe: Format as SilverStripe/HTML Template | One-shot format of the active `.html` file using the SilverStripe pipeline. |
 | `silverstripe.reindexProject` | SilverStripe: Re-index SilverStripe Project        | Rebuilds the index from scratch. Rarely needed, since it updates itself. |
 | `silverstripe.extractInclude` | SilverStripe: Extract to Include                   | Moves the selection into a new include.                                     |
+| `silverstripe.surroundWith`   | SilverStripe: Surround With...                     | Lists the blocks that can go around the selection.                          |
+| `silverstripe.goToRelated`    | SilverStripe: Go to Template or PHP Class          | Goes from a template to its PHP, and back.                                  |
 | `silverstripe.refreshTemplateMap` | SilverStripe: Refresh Template Map             | Reloads the template map.  It also updates itself.                          |
 | `silverstripe.whatsNew`       | SilverStripe: What's New                           | Opens the page that is shown after an update.                               |
 
@@ -365,6 +406,8 @@ in a folder or in its `Includes` folder.  You are told if a folder can't work.
 | `silverstripe.diagnostics.backslashes` | `"warning"` |
 | `silverstripe.diagnostics.riskyOutput` | `"warning"` |
 | `silverstripe.diagnostics.missingTranslations` | `"warning"` |
+| `silverstripe.diagnostics.unusedArguments` | `"warning"` |
+| `silverstripe.diagnostics.missingTemplates` | `"warning"` |
 | `silverstripe.diagnostics.htmlComments` | `"hint"` |
 | `silverstripe.diagnostics.unknownVariables` | `"hint"` |
 

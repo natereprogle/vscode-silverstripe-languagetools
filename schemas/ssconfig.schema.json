@@ -178,6 +178,32 @@
           "markdownDescription": "`<%t Some.KEY %>` with no default text and no entry in a language file (`SS_W005`).",
           "description": "`<%t Some.KEY %>` with no default text and no entry in a language file (`SS_W005`)."
         },
+        "unusedArguments": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "`<% include Card Titel=$Title %>` when `Card` never reads `$Titel` (`SS_W006`).",
+          "description": "`<% include Card Titel=$Title %>` when `Card` never reads `$Titel` (`SS_W006`)."
+        },
+        "missingTemplates": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "PHP that renders a template which does not exist, such as `renderWith('App/Crad')` (`SS_W007`). Names built at runtime are not checked.",
+          "description": "PHP that renders a template which does not exist, such as `renderWith('App/Crad')` (`SS_W007`). Names built at runtime are not checked."
+        },
         "unknownVariables": {
           "type": "string",
           "enum": [

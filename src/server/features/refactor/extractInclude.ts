@@ -11,7 +11,8 @@
 
 import type { ExtractIncludeSettings } from '../../settings';
 import { matchBlocks, scanTags } from '../../util/ssTags';
-import { scanHtml } from '../formatter/htmlTokens';
+import { maskSilverStripe } from '../../util/embeddedRegions';
+import { scanHtml, type HtmlToken } from '../formatter/htmlTokens';
 import { GLOBAL_VARIABLES, LOOP_VARIABLES } from '../template/builtins';
 import { findLookups, type Segment } from '../template/lookup';
 import { shortName } from '../template/memberNames';
@@ -29,22 +30,40 @@ export interface Extraction {
   content: string;
 }
 
-/** The selection without surrounding space, or null when it can't stand alone. */
+/** What can become an include: whole tags and blocks, not just text. */
 export function extractableRange(source: string, from: number, to: number): { start: number; end: number } | null {
+  const range = balancedRange(source, from, to);
+  return range && /[<$]/.test(source.slice(range.start, range.end)) ? range : null;
+}
+
+/**
+ * The selection without surrounding space, or null when it cuts through a tag,
+ * a variable or a block.
+ *
+ * @param allowInTag Also accept part of an attribute's value, or whole attributes.
+ */
+export function balancedRange(
+  source: string,
+  from: number,
+  to: number,
+  allowInTag = false
+): { start: number; end: number } | null {
   const selected = source.slice(from, to);
   const start = from + selected.length - selected.trimStart().length;
   const end = from + selected.trimEnd().length;
   if (start >= end) {
     return null;
   }
-  const html = scanHtml(source).filter((t) => t.kind !== 'raw');
+  const html = scanHtml(source).filter(
+    (t) => t.kind !== 'raw' && !(allowInTag && isWithinTag(source, t, start, end))
+  );
   const whole = [
     ...[...source.matchAll(/<%--[\s\S]*?--%>|<%[\s\S]*?%>/g)].map((m) => ({ start: m.index, end: m.index + m[0].length })),
     ...findLookups(source),
     ...html,
   ];
   const isCut = whole.some((t) => cuts(t, start) || cuts(t, end));
-  if (isCut || !/[<$]/.test(source.slice(start, end))) {
+  if (isCut) {
     return null;
   }
   const tags = scanTags(source);
@@ -63,6 +82,20 @@ export function extractableRange(source: string, from: number, to: number): { st
 }
 
 const cuts = (token: { start: number; end: number }, at: number): boolean => at > token.start && at < token.end;
+
+function isWithinTag(source: string, tag: HtmlToken, start: number, end: number): boolean {
+  const isInside = tag.start + tag.name.length + 1 < start && end < tag.end;
+  if (!isInside || (tag.kind !== 'open' && tag.kind !== 'void')) {
+    return false;
+  }
+  const masked = maskSilverStripe(source);
+  const selected = masked.slice(start, end);
+  const outside = masked.slice(tag.start, start).replace(/"[^"]*"|'[^']*'/g, '');
+  const quote = /["']/.exec(outside)?.[0];
+  return quote
+    ? !selected.includes(quote)
+    : /\s$/.test(outside) && /^(?:[^"']|"[^"]*"|'[^']*')*$/.test(selected) && /^[\s/>]/.test(masked.slice(end));
+}
 
 export function extractInclude(
   source: string,

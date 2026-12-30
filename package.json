@@ -374,6 +374,30 @@
           "default": "warning",
           "markdownDescription": "`<%t Some.KEY %>` with no default text and no entry in a language file (`SS_W005`). `ssconfig.json` takes precedence."
         },
+        "silverstripe.diagnostics.unusedArguments": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "`<% include Card Titel=$Title %>` when `Card` never reads `$Titel` (`SS_W006`). `ssconfig.json` takes precedence."
+        },
+        "silverstripe.diagnostics.missingTemplates": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "PHP that renders a template which does not exist, such as `renderWith('App/Crad')` (`SS_W007`). Names built at runtime are not checked. `ssconfig.json` takes precedence."
+        },
         "silverstripe.diagnostics.unknownVariables": {
           "type": "string",
           "enum": [
@@ -461,6 +485,18 @@
         "enablement": "editorLangId == silverstripe"
       },
       {
+        "command": "silverstripe.surroundWith",
+        "title": "Surround With...",
+        "category": "SilverStripe",
+        "enablement": "editorLangId == silverstripe"
+      },
+      {
+        "command": "silverstripe.goToRelated",
+        "title": "Go to Template or PHP Class",
+        "category": "SilverStripe",
+        "enablement": "editorLangId == silverstripe || editorLangId == php"
+      },
+      {
         "command": "silverstripe.refreshTemplateMap",
         "title": "Refresh Template Map",
         "category": "SilverStripe",
@@ -470,6 +506,14 @@
         "command": "silverstripe.whatsNew",
         "title": "What's New",
         "category": "SilverStripe"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "silverstripe.goToRelated",
+        "key": "alt+o",
+        "mac": "ctrl+alt+o",
+        "when": "editorTextFocus && silverstripe.active && (editorLangId == silverstripe || editorLangId == php)"
       }
     ],
     "jsonValidation": [

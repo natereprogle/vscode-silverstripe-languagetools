@@ -69,6 +69,26 @@ export class TemplateIndex {
     return found.sort((a, b) => Number(b.type === 'Includes') - Number(a.type === 'Includes'));
   }
 
+  /**
+   * Whether PHP can render `name`.  Unlike an include, it has to be the whole
+   * path.  A layout alone is not enough, but a list may name one next to the
+   * page it goes in.
+   */
+  canRender(name: string, isList: boolean): boolean {
+    return [...this.files.values()].some(
+      (t) => renderName(t) === name || (isList && t.type === 'Layout' && t.name === name)
+    );
+  }
+
+  /** What `renderWith(name)` shows: the template, then the layout inside it. */
+  findRendered(name: string): TemplateFile[] {
+    const files = [...this.files.values()];
+    return [
+      ...files.filter((t) => renderName(t) === name),
+      ...files.filter((t) => t.type === 'Layout' && t.name === name),
+    ];
+  }
+
   includeSites(name: string): IncludeSite[] {
     if (!this.sites) {
       this.sites = new Map();
@@ -103,6 +123,11 @@ export function describeTemplate(filePath: string, text = ''): TemplateFile | un
     type,
     text,
   };
+}
+
+/** The name PHP renders it by: its path below `templates/`, e.g. `Includes/Card`. */
+export function renderName({ root, filePath }: Pick<TemplateFile, 'root' | 'filePath'>): string {
+  return path.relative(root, filePath).split(path.sep).join('/').slice(0, -'.ss'.length);
 }
 
 export function normaliseName(name: string): string {

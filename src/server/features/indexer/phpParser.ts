@@ -10,6 +10,8 @@
  * offsets) so they can never be mistaken for code.
  */
 
+import { normaliseName } from './templateIndex';
+
 export interface TypeRef {
   /** Class name, `'static'` for the owning class, or null when unknown. */
   name: string | null;
@@ -79,8 +81,10 @@ const PROPERTY_RE =
   /\b(public|protected|private|var)\s+((?:(?:static|readonly)\s+)*)(\??[\w\\|&]+\s+)?\$(\w+)/g;
 const CONFIG_RE =
   /\bstatic\s+(?:\??[\w\\|]+\s+)?\$(db|fixed_fields|casting|has_one|belongs_to|has_many|many_many|belongs_many_many|extensions|template|templates|controller_template)\s*=\s*/g;
-const RENDER_RE =
-  /(?:->|::)\s*(?:renderWith|setTemplate|setHTMLTemplate|setPlainTemplate|setFieldHolderTemplate)\s*\(|\bSSViewer(?:::create)?\s*\(/g;
+/** Up to the `(` of a call whose first argument names a template. */
+export const RENDER_CALL =
+  '(?:->|::)\\s*(?:renderWith|setTemplate|setHTMLTemplate|setPlainTemplate|setFieldHolderTemplate)\\s*\\(|\\bSSViewer(?:::create)?\\s*\\(';
+const RENDER_RE = new RegExp(RENDER_CALL, 'g');
 
 /** Data handed to a template.  The number is which argument holds it. */
 const DATA_CALLS: [RegExp, number][] = [
@@ -99,12 +103,66 @@ const PRIMITIVES = new Set([
   'void', 'null', 'mixed', 'never', 'object', 'iterable', 'callable', 'resource', 'scalar',
 ]);
 
-export function parsePhp(content: string, filePath: string): PhpClass[] {
+function mask(content: string): { code: string; text: string } {
   const blank = (s: string): string => s.replace(/[^\n]/g, ' ');
-  /** Comments and strings blanked: safe to match structure against. */
-  const code = content.replace(OPAQUE_RE, blank);
-  /** Only comments blanked: safe to read string values from. */
-  const text = content.replace(OPAQUE_RE, (s) => (/^(?:\/|#)/.test(s) ? blank(s) : s));
+  return {
+    /** Comments and strings blanked: safe to match structure against. */
+    code: content.replace(OPAQUE_RE, blank),
+    /** Only comments blanked: safe to read string values from. */
+    text: content.replace(OPAQUE_RE, (s) => (/^(?:\/|#)/.test(s) ? blank(s) : s)),
+  };
+}
+
+/** A template named by a string in PHP.  The offsets leave out the quotes. */
+export interface RenderedName {
+  /** With `/` between its parts, however it was written. */
+  name: string;
+  start: number;
+  end: number;
+}
+
+export interface RenderCall {
+  /** E.g. `renderWith`, or `SSViewer` for its constructor. */
+  method: string;
+  names: RenderedName[];
+  /** Given a list, SilverStripe uses the first that exists. */
+  isList: boolean;
+  /** Every name is a plain string, so nothing is decided at runtime. */
+  isFixed: boolean;
+}
+
+/** Calls that name a template, e.g. `->renderWith(['App/Card', 'Page'])`. */
+export function renderCalls(content: string): RenderCall[] {
+  const { code, text } = mask(content);
+  return [...code.matchAll(RENDER_RE)].flatMap((m) => {
+    const open = m.index + m[0].length - 1;
+    const [argument] = splitTopLevel(code, open + 1, matchBracket(code, open));
+    if (!argument) {
+      return [];
+    }
+    const array = /^\s*(?:array\s*\(|\[)/.exec(code.slice(...argument));
+    const inside = array ? argument[0] + array[0].length : 0;
+    const entries = array
+      ? splitTopLevel(code, inside, matchBracket(code, inside - 1)).filter((e) => text.slice(...e).trim())
+      : [argument];
+    const names = entries.flatMap(([from, to]) => {
+      const literal = /^(\s*(['"]))([\w\\/-]*)\2\s*$/.exec(text.slice(from, to));
+      const start = from + (literal?.[1].length ?? 0);
+      return literal
+        ? { name: literal[3].replace(/\\+/g, '/'), start, end: start + literal[3].length }
+        : [];
+    });
+    return {
+      method: /(\w+)(?:::create)?\s*\($/.exec(m[0])![1],
+      names,
+      isList: array !== null,
+      isFixed: names.length === entries.length && names.every((n) => n.name),
+    };
+  });
+}
+
+export function parsePhp(content: string, filePath: string): PhpClass[] {
+  const { code, text } = mask(content);
 
   const classes: PhpClass[] = [];
   const position = positionFinder(content);
@@ -368,7 +426,8 @@ function templateNames(expression: string, names: NameResolver, self: string): s
     const name = m[1]
       ? (/^(?:static|self)$/.test(m[1]) ? self : names.resolve(m[1])) + (m[2] ?? '')
       : m[4];
-    out.push(name.replace(/\\+/g, '/'));
+    // `Includes/Card` is a path; everywhere else that template is `Card`.
+    out.push(normaliseName(name.replace(/\\+/g, '/')));
   }
   return out;
 }

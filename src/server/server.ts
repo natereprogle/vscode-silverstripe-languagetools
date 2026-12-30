@@ -9,6 +9,8 @@
 import {
   CodeActionKind,
   CodeLensRequest,
+  CompletionRequest,
+  DefinitionRequest,
   DidChangeTextDocumentNotification,
   DidCloseTextDocumentNotification,
   DidOpenTextDocumentNotification,
@@ -25,6 +27,7 @@ import {
   ExtractIncludeRequest,
   ExtractOptionsRequest,
   ReindexRequest,
+  RelatedFilesRequest,
   TemplateMapRequest,
 } from '../shared/protocol';
 import {
@@ -36,6 +39,7 @@ import {
   refresh,
   publishAllDiagnostics,
   publishDiagnostics,
+  readText,
   settings,
   toFsPath,
   withDocument,
@@ -52,11 +56,14 @@ import {
 import { getFoldingRanges } from './features/folding/folding';
 import { formatDocument, formatRange } from './features/formatter/edits';
 import { getExtractOptions, runExtractInclude } from './features/refactor/refactorActions';
+import { SURROUND_KIND } from './features/refactor/surroundWith';
 import { getPhpLenses, getTemplateLenses } from './features/silverstripe/codeLens';
 import { provideSilverStripeCompletions } from './features/silverstripe/completion';
 import { findDefinitions } from './features/silverstripe/definition';
 import { provideSilverStripeHover } from './features/silverstripe/hover';
 import { getInlayHints } from './features/silverstripe/inlayHints';
+import { completeTemplateName, findRenderedTemplates } from './features/silverstripe/phpTemplates';
+import { findRelatedFiles } from './features/silverstripe/relatedFiles';
 import { findPhpReferences, findTemplateReferences } from './features/silverstripe/references';
 import { provideSignatureHelp } from './features/silverstripe/signatureHelp';
 import { getDocumentSymbols, getWorkspaceSymbols } from './features/silverstripe/symbols';
@@ -79,7 +86,7 @@ async function configureProject(): Promise<void> {
 }
 
 /**
- * PHP files only get links and references to templates.  Registering them
+ * PHP files only get what concerns templates.  Registering them
  * apart keeps every other feature to templates.  Their text is needed too, or
  * the links would sit on the wrong lines while a class is being edited.
  */
@@ -93,6 +100,11 @@ async function registerPhp(): Promise<void> {
         syncKind: TextDocumentSyncKind.Incremental,
       }),
       connection.client.register(DidCloseTextDocumentNotification.type, options),
+      connection.client.register(CompletionRequest.type, {
+        ...options,
+        triggerCharacters: ["'", '"', '/', '\\'],
+      }),
+      connection.client.register(DefinitionRequest.type, options),
       connection.client.register(CodeLensRequest.type, options),
       connection.client.register(ReferencesRequest.type, options),
     ]);
@@ -107,6 +119,8 @@ connection.onInitialize((params: InitializeParams): InitializeResult => {
   refresh.inlayHints = workspace?.inlayHint?.refreshSupport ?? false;
   const canRegisterPhp =
     textDocument?.synchronization?.dynamicRegistration &&
+    textDocument.completion?.dynamicRegistration &&
+    textDocument.definition?.dynamicRegistration &&
     textDocument.codeLens?.dynamicRegistration &&
     textDocument.references?.dynamicRegistration;
   settings.hasConfigurationCapability = workspace?.configuration ?? false;
@@ -144,7 +158,7 @@ connection.onInitialize((params: InitializeParams): InitializeResult => {
       workspaceSymbolProvider: true,
       inlayHintProvider: true,
       codeLensProvider: {},
-      codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix, CodeActionKind.RefactorExtract] },
+      codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix, CodeActionKind.RefactorExtract, SURROUND_KIND] },
       foldingRangeProvider: true,
       linkedEditingRangeProvider: true,
       documentFormattingProvider: true,
@@ -185,8 +199,11 @@ documents.onDidClose(({ document }) => {
 /* ── requests ────────────────────────────────────────────────────────────── */
 
 connection.onCompletion(
-  withTemplate('Completion', async (document, { position }) => {
+  withDocument('Completion', async (document, { position }) => {
     await project.ready;
+    if (document.languageId === 'php') {
+      return completeTemplateName(document, position, project);
+    }
     const { locale } = (await settings.getSettings()).index;
     const own = provideSilverStripeCompletions(document, position, toFsPath(document.uri), project, locale);
     const mode = getModeAt(document, position);
@@ -218,8 +235,11 @@ connection.onSignatureHelp(
 );
 
 connection.onDefinition(
-  withTemplate('Definition', async (document, { position }) => {
+  withDocument('Definition', async (document, { position }) => {
     await project.ready;
+    if (document.languageId === 'php') {
+      return findRenderedTemplates(document.getText(), document.offsetAt(position), project);
+    }
     const { locale } = (await settings.getSettings()).index;
     return findDefinitions(document.getText(), document.offsetAt(position), toFsPath(document.uri), project, locale);
   })
@@ -338,6 +358,14 @@ connection.onRequest(
     await project.ready;
     const { extractInclude } = await settings.getSettings(document.uri);
     return runExtractInclude(document, toFsPath(document.uri), params, project, extractInclude);
+  })
+);
+
+connection.onRequest(
+  RelatedFilesRequest,
+  withDocument('Related files', async (document, { position }) => {
+    await project.ready;
+    return findRelatedFiles(document, position, toFsPath(document.uri), project, readText);
   })
 );
 

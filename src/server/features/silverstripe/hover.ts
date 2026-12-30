@@ -10,7 +10,7 @@ import type { PhpMember } from '../indexer/phpParser';
 import type { Project } from '../indexer/project';
 import type { VarAnnotation } from '../template/annotations';
 import { GLOBAL_VARIABLES, LOOP_VARIABLES, SCOPE_VARIABLES } from '../template/builtins';
-import { lookupAt } from '../template/lookup';
+import { lookupAt, type Lookup } from '../template/lookup';
 import type { Type } from '../template/templateModel';
 import { translateTagAt } from '../template/translate';
 import { includeNameAt } from './definition';
@@ -69,6 +69,10 @@ export function provideSilverStripeHover(
     if (type) {
       parts.push(`Type: \`${type}\``);
     }
+    const aside = remarkOn(lookup, index);
+    if (aside) {
+      parts.push(`*${aside}*`);
+    }
     const path = lookup.segments.slice(0, index + 1).map((s) => s.name).join('.');
     return {
       ...markdown([`**$${path}**`, ...parts].join('\n\n')),
@@ -87,6 +91,15 @@ export function provideSilverStripeHover(
         },
       }
     : null;
+}
+
+/** For those who go looking.  Only ever shown here, never as a warning. */
+function remarkOn({ segments }: Lookup, index: number): string | null {
+  const names = segments.map((s) => s.name);
+  if (names[index] === 'Up' && names.slice(0, 4).every((n) => n === 'Up') && names.length >= 4) {
+    return "It's `$Up` all the way up.";
+  }
+  return names[index] === 'Top' && names[0] === 'Top' && names[1] === 'Top' ? "You're already at the top." : null;
 }
 
 function describeMember(member: PhpMember): string[] {

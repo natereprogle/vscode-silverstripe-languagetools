@@ -19,11 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Extract to include**, which passes what an include can't reach by itself.
   Folders, naming, arguments and more are set with `silverstripe.extractInclude.*`,
   or for the whole project in `ssconfig.json`.
+- **Go to Template or PHP Class**, one shortcut for both directions: `Alt+O`, or
+  `Ctrl+Option+O` on a Mac.
+- **Surround with** `if`, `loop`, `with` or `cached`, from the lightbulb.
+- **Template names in PHP**: completion and Go to Definition in calls such as
+  `renderWith('App/Card')`.
 - **Outline, breadcrumbs, and templates in Go to Symbol in Workspace.**
 - **Translations**: completion, hover and Go to Definition for `<%t %>`.
 - `SS_H002` reports names the class does not have, with a suggestion.
 - `SS_W004` reports text fields printed without the right escaping.
 - `SS_W005` reports translations with no text to show.
+- `SS_W006` reports include arguments that the include never uses.
+- `SS_W007` reports PHP that renders a template which does not exist.
 - A quick fix that creates a missing include (`SS_W002`).
 - **What's New**, a page that opens after an update that adds something.  Turn it off
   with `silverstripe.whatsNew.showAfterUpdates`.
@@ -35,7 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Arguments no longer leak into nested includes.**  If `Page` passes `Heading` to
   `PersonBox`, and that includes `Card`, `$Heading` is not available in `Card`
   unless it is passed again.  Completion used to offer it.
-- Templates with a hyphen in their name are linked to the PHP that renders them.
+- Templates with a hyphen in their name, or rendered as `Includes/Name`, are linked to
+  the PHP that renders them.
 - A template rendered by a page's controller also offers the page's members.
 - Hover and Go to Definition work on every name without a `$` in a condition, not
   only the first.

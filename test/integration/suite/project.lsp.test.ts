@@ -11,6 +11,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   CodeLensRequest,
+  DefinitionRequest,
   DidChangeWatchedFilesNotification,
   DocumentSymbolRequest,
   FileChangeType,
@@ -26,6 +27,7 @@ import {
   ExtractIncludeRequest,
   ExtractOptionsRequest,
   ReindexRequest,
+  RelatedFilesRequest,
   TemplateMapRequest,
 } from '../../../src/shared/protocol';
 import { CompletionRequest, openDocument, startServer, type LspHandle } from './lspClient';
@@ -156,6 +158,29 @@ describe('LSP integration: project index', function () {
     });
     assert.ok(result && 'edit' in result, JSON.stringify(result));
     assert.strictEqual(result.uri, uriOf('app/templates/Includes/Bold.ss'));
+  });
+
+  it('answers for template names in PHP, and re-checks them', async () => {
+    const { connection } = handle;
+    const uri = uriOf('app/src/Fresh.php');
+    const line = "  function a() { return $this->renderWith('App/Fresh'); }";
+    await openDocument(handle, uri, `<?php\nclass Fresh {\n${line}\n}`, 'php');
+    const codes = (): unknown[] => (handle.diagnostics.get(uri) ?? []).map((d) => d.code);
+    await waitFor('the missing template warning', () => codes().includes('SS_W007'));
+
+    const textDocument = { uri };
+    const position = { line: 2, character: line.indexOf('Fresh') + 1 };
+    const list = (await connection.sendRequest(CompletionRequest.type, { textDocument, position })) as CompletionList;
+    assert.ok(list.items.some((i) => i.label === 'App/ProfileCard'));
+
+    fs.writeFileSync(path.join(site, 'app/templates/App/Fresh.ss'), 'hi');
+    await notify('app/templates/App/Fresh.ss', FileChangeType.Created);
+    await waitFor('the warning to clear', () => codes().length === 0);
+    const created = uriOf('app/templates/App/Fresh.ss');
+    const found = await connection.sendRequest(DefinitionRequest.type, { textDocument, position });
+    assert.deepStrictEqual((found as { uri: string }[]).map((l) => l.uri), [created]);
+    const related = await connection.sendRequest(RelatedFilesRequest, { textDocument, position });
+    assert.deepStrictEqual(related?.map((f) => f.uri), [created]);
   });
 
   it('follows language files', async () => {

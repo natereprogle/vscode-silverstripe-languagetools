@@ -38,6 +38,8 @@ export interface DiagnosticRule {
   code: string;
   /** Name under `silverstripe.diagnostics` and in `ssconfig.json`. */
   setting: string;
+  /** The kind of file it checks.  Templates, unless it says otherwise. */
+  language?: 'php';
   /** Level when nothing configures it.  The runner applies the level. */
   defaultLevel: DiagnosticLevel;
   /** Run the rule against the document; rules must not throw. */

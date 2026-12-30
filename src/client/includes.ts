@@ -20,27 +20,12 @@ import {
   type ExtractOptionsResult,
   type OpenAfter,
 } from '../shared/protocol';
-import { logError } from './logger';
+import { registerCommand } from './commands';
 
 export function registerIncludes(context: vscode.ExtensionContext, client: LanguageClient): void {
-  const register = <A extends unknown[]>(command: string, run: (...args: A) => Promise<unknown>): void => {
-    context.subscriptions.push(
-      vscode.commands.registerCommand(command, async (...args: A) => {
-        try {
-          await run(...args);
-        } catch (error) {
-          logError(`${command} failed.`, error);
-          void vscode.window.showErrorMessage(
-            `SilverStripe: ${error instanceof Error ? error.message : String(error)}`
-          );
-        }
-      })
-    );
-  };
-
-  register(EXTRACT_INCLUDE_COMMAND, (uri?: string, range?: Range) => extractInclude(client, uri, range));
-  register(OPEN_INCLUDE_COMMAND, (uri: string, openAfter: OpenAfter) => openInclude(vscode.Uri.parse(uri), openAfter));
-  register(SHOW_REFERENCES_COMMAND, async (uri: string, position: Position, locations: Location[]) => {
+  registerCommand(context, EXTRACT_INCLUDE_COMMAND, (uri?: string, range?: Range) => extractInclude(client, uri, range));
+  registerCommand(context, OPEN_INCLUDE_COMMAND, (uri: string, openAfter: OpenAfter) => openInclude(vscode.Uri.parse(uri), openAfter));
+  registerCommand(context, SHOW_REFERENCES_COMMAND, async (uri: string, position: Position, locations: Location[]) => {
     const { protocol2CodeConverter: convert } = client;
     await vscode.commands.executeCommand(
       'editor.action.goToLocations',

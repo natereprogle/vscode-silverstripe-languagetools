@@ -5,6 +5,7 @@
  * indexed project.  Handlers import what they need from here.
  */
 
+import * as fs from 'fs';
 import {
   CodeLensRefreshRequest,
   createConnection,
@@ -68,9 +69,6 @@ export function publishAllDiagnostics(): void {
 }
 
 export async function publishDiagnostics(document: TextDocument): Promise<void> {
-  if (document.languageId !== SILVERSTRIPE_LANGUAGE_ID) {
-    return;
-  }
   const { version } = document;
   const { diagnostics } = await settings.getSettings(document.uri);
   // It may have been edited or closed while waiting; that sends its own update.
@@ -80,6 +78,12 @@ export async function publishDiagnostics(document: TextDocument): Promise<void> 
       diagnostics: runDiagnostics(document, project, diagnostics),
     });
   }
+}
+
+/** A file as the user sees it: unsaved text if it is open, else what is on disk. */
+export function readText(filePath: string): string {
+  const live = documents.all().find((d) => toFsPath(d.uri) === filePath);
+  return live?.getText() ?? fs.readFileSync(filePath, 'utf-8');
 }
 
 export function toFsPath(uri: string): string {
@@ -108,7 +112,7 @@ export function withDocument<P extends { textDocument: { uri: string } }, R>(
   };
 }
 
-/** `withDocument` for templates only.  PHP files are open here too, for links and references. */
+/** `withDocument` for templates only.  PHP files are open here too. */
 export function withTemplate<P extends { textDocument: { uri: string } }, R>(
   name: string,
   handler: (document: TextDocument, params: P) => R | Promise<R>

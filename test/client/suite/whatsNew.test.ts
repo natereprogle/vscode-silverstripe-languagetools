@@ -23,6 +23,13 @@ describe("What's New", function () {
       .update('whatsNew.showAfterUpdates', value, vscode.ConfigurationTarget.Global);
   const pages = (): vscode.Tab[] =>
     vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => /^What's New/.test(t.label));
+  /** VS Code lists a new tab shortly after it opens. */
+  const opened = async (): Promise<vscode.Tab[]> => {
+    for (let i = 0; i < 50 && pages().length === 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return pages();
+  };
   const close = async (): Promise<void> => {
     await vscode.window.tabGroups.close(pages());
   };
@@ -56,8 +63,9 @@ describe("What's New", function () {
   it('opens the first time, and not again', async () => {
     const context = installed();
     await announceUpdate(context);
-    assert.strictEqual(pages().length, 1);
-    assert.ok(pages()[0].isActive);
+    const tabs = await opened();
+    assert.strictEqual(tabs.length, 1);
+    assert.ok(tabs[0].isActive);
     await close();
     await announceUpdate(context);
     assert.strictEqual(pages().length, 0);
@@ -75,7 +83,7 @@ describe("What's New", function () {
   it('opens from the Command Palette, once', async () => {
     await vscode.commands.executeCommand('silverstripe.whatsNew');
     await vscode.commands.executeCommand('silverstripe.whatsNew');
-    assert.strictEqual(pages().length, 1);
+    assert.strictEqual((await opened()).length, 1);
   });
 
   it('splits the changelog into versions', () => {
