@@ -62,11 +62,15 @@ export function provideSilverStripeHover(
       ? describeMember(resolved.member)
       : resolved?.annotation
         ? describeAnnotation(resolved.annotation)
+        : resolved?.data
+          ? [`Given to this template by \`${resolved.data.source}\``]
       : builtin
         ? [builtin.detail]
         : [];
-    const type = resolved && describeType(resolved.type);
-    if (type) {
+    const type = resolved && (describeType(resolved.type) || resolved.label);
+    if (resolved?.label === 'mixed') {
+      parts.push(`Type: \`mixed\`${resolved.type.classes.length > 0 ? `, including \`${type}\`` : ''}`);
+    } else if (type) {
       parts.push(`Type: \`${type}\``);
     }
     const aside = remarkOn(lookup, index);

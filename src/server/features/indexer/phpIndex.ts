@@ -24,9 +24,17 @@ export class PhpIndex {
   /** Lookups that already failed, and flattened members.  Reset on change. */
   private readonly missing = new Set<string>();
   private readonly memberCache = new Map<string, PhpMember[]>();
+  private readonly methodCache = new Map<string, Map<string, PhpMember>>();
+  private readonly compositions = new Map<string, { classes: PhpClass[]; complete: boolean }>();
   private readonly fullyKnown = new Map<string, boolean>();
   private provided: Set<string> | null = null;
   private mentioned: Set<string> | null = null;
+  private changes = 0;
+
+  /** Goes up whenever anything may resolve differently. */
+  get revision(): number {
+    return this.changes;
+  }
 
   get size(): number {
     return this.classes.size;
@@ -155,6 +163,22 @@ export class PhpIndex {
     return members;
   }
 
+  /** The method PHP would call on a class. */
+  method(fqcn: string, name: string): PhpMember | undefined {
+    const key = lower(fqcn);
+    let methods = this.methodCache.get(key);
+    if (!methods) {
+      methods = new Map();
+      for (const member of this.members(fqcn)) {
+        if (member.kind === 'method' && !methods.has(lower(member.name))) {
+          methods.set(lower(member.name), member);
+        }
+      }
+      this.methodCache.set(key, methods);
+    }
+    return methods.get(lower(name));
+  }
+
   /**
    * Whether {@link members} is everything a template can read, so that a name
    * missing from it is a mistake.  False when a parent, trait or extension is
@@ -196,7 +220,15 @@ export class PhpIndex {
   }
 
   /** A class with its ancestors, traits and extensions, most specific first. */
+  composedOf(fqcn: string): PhpClass[] {
+    return this.composition(fqcn).classes;
+  }
+
   private composition(fqcn: string): { classes: PhpClass[]; complete: boolean } {
+    const known = this.compositions.get(lower(fqcn));
+    if (known) {
+      return known;
+    }
     const seen = new Set<PhpClass>();
     let complete = true;
     const visit = (name: string): void => {
@@ -214,7 +246,10 @@ export class PhpIndex {
       }
     };
     visit(fqcn);
-    return { classes: [...seen], complete };
+    // Set last: visiting may load classes, which clears what is cached.
+    const result = { classes: [...seen], complete };
+    this.compositions.set(lower(fqcn), result);
+    return result;
   }
 
   /** Members with a matching name on any project class. */
@@ -235,8 +270,11 @@ export class PhpIndex {
   }
 
   private resetCaches(): void {
+    this.changes += 1;
     this.missing.clear();
     this.memberCache.clear();
+    this.methodCache.clear();
+    this.compositions.clear();
     this.fullyKnown.clear();
     this.provided = null;
     this.mentioned = null;

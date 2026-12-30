@@ -5,7 +5,7 @@
  * nothing for a name it can't find, so typos are otherwise invisible.
  *
  * It only speaks up when everything the name could come from is known: the
- * classes are linked and fully indexed, nothing answers names at runtime
+ * classes are declared, linked and fully indexed, nothing answers names at runtime
  * (`__get`, `customise($data)`), no subclass has it, and no project code gives
  * a template something by that name.
  */
@@ -87,7 +87,7 @@ export function detectUnknownVariables(
 }
 
 function isMissing(name: string, type: Type, model: TemplateModel, php: PhpIndex): boolean {
-  if (type.list || type.classes.length === 0 || php.mayProvide(name)) {
+  if (type.list || type.isInferred || type.classes.length === 0 || php.mayProvide(name)) {
     return false;
   }
   // `$AuthorID` and `$AuthorClass` come with `has_one = ['Author' => ...]`.

@@ -49,6 +49,10 @@ export function findDefinitions(
 
   const scopes = model.scopesAt(filePath, source, offset);
   const resolved = model.resolve(scopes, lookup.segments.slice(0, index + 1));
+  if (resolved?.data) {
+    const { filePath: file, line, character } = resolved.data;
+    return [location(file, line, character, name.length)];
+  }
   if (resolved?.annotation) {
     const { filePath: file, line, character } = resolved.annotation;
     return [location(file, line, character, name.length)];

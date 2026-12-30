@@ -139,8 +139,8 @@ src/
     autoCloseBridge.ts                 `>` keystroke -> silverstripe/autoCloseTag
     indexPrompt.ts                     asks whether to index a project
     trace.ts                           applies silverstripe.trace.server
-    whatsNew.ts                        the What's New page: highlights and CHANGELOG.md
-    highlights.ts                      its pictures and text; rewrite for each minor version
+    whatsNew.ts                        the What's New page, made from CHANGELOG.md
+    changelog.ts                       reads it; explains how to illustrate a change (pure)
     logger.ts                          shared "SilverStripe Language Tools" channel
   server/                              Language Server
     server.ts                          capabilities and every request handler
@@ -157,6 +157,9 @@ src/
       indexer/
         project.ts                     builds the indexes and keeps them current
         phpParser.ts                   one PHP file -> classes and members (pure)
+        phpText.ts                     brackets, strings and comments in PHP (pure)
+        phpExpressions.ts              what a PHP method returns or passes on, as a tree (pure)
+        typeInference.ts               follows those trees through the index to a type
         phpIndex.ts                    all classes; loads vendor classes lazily
         templateIndex.ts               all templates and who includes whom
         translationIndex.ts            strings in lang/*.yml
@@ -292,6 +295,12 @@ both depend on this.
 
 A rule that says something is *missing* must first know everything it could come
 from.  Check `Scope.partial` and `PhpIndex.isFullyKnown`, and stay quiet if in doubt.
+
+### "Can my rule use an inferred type?"
+
+No.  `Type.isInferred` means it was worked out from code by `typeInference.ts`, or
+reached through something that was.  That is good enough for a hint but not for a
+warning, so rules skip it.
 
 ### "The PHP indexer doesn't find my files"
 

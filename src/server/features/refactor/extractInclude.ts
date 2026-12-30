@@ -150,8 +150,9 @@ export function extractInclude(
       replacedUntil = lookup.end;
     } else if (need.kind === 'base') {
       const { name } = need.first;
-      const isArgument =
-        base[base.length - 1].args.has(name) || (base.length === 1 && given.has(name));
+      const arg = base[base.length - 1].args.get(name);
+      // `customise()` data is part of the item, so the include has it already.
+      const isArgument = (arg !== undefined && !arg.data) || (base.length === 1 && given.has(name));
       const isBuiltin = [...GLOBAL_VARIABLES, ...LOOP_VARIABLES].some((v) => v.name === name);
       // A call has arguments of its own, so it stays a call.
       const isCall = source[need.first.end] === '(';
@@ -196,8 +197,11 @@ function typeOf({ segments, scopes }: ScopedLookup, model: TemplateModel): Type 
   return model.resolve(scopes, segments)?.type ?? { classes: [], list: false };
 }
 
-/** A type as `@var` accepts it. */
-function annotation({ classes, list }: Type): string {
+/** A type as `@var` accepts it.  An inferred one is left out: writing it down would declare it. */
+function annotation({ classes, list, isInferred }: Type): string {
+  if (isInferred) {
+    return '';
+  }
   if (classes.length !== 1) {
     return list ? 'DataList' : '';
   }

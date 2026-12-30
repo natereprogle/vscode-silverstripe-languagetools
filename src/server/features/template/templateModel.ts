@@ -16,6 +16,7 @@ import { matchBlocks, scanTags, type SsTag } from '../../util/ssTags';
 import { findMember, type PhpIndex } from '../indexer/phpIndex';
 import { parseType, type PhpClass, type PhpMember } from '../indexer/phpParser';
 import { describeTemplate, type TemplateIndex } from '../indexer/templateIndex';
+import { TypeInference, type Inferred, type TemplateDatum } from '../indexer/typeInference';
 import {
   parseUsedBy,
   parseVarAnnotations,
@@ -29,17 +30,24 @@ import { parseLookup, type Segment } from './lookup';
 export interface Type {
   classes: string[];
   list: boolean;
+  /** Worked out from code, here or earlier in the chain.  Not sure enough to base a warning on. */
+  isInferred?: boolean;
 }
 
 /** A variable that comes from outside the class. */
 export interface Argument {
   type: Type;
   annotation?: VarAnnotation;
+  /** Set when PHP gives it to the template, e.g. through `customise()`. */
+  data?: TemplateDatum;
 }
 
 export interface Scope {
   type: Type;
-  /** Passed with `<% include Card Title=$Heading %>`, or declared by `@var`. */
+  /**
+   * Passed with `<% include Card Title=$Heading %>`, declared by `@var`, or
+   * given by `customise(['Title' => …])`.
+   */
   args: Map<string, Argument>;
   isLoop: boolean;
   /**
@@ -56,6 +64,9 @@ export interface Resolved {
   type: Type;
   member?: PhpMember;
   annotation?: VarAnnotation;
+  data?: TemplateDatum;
+  /** What PHP code was found to give when it is not an object, e.g. `string`. */
+  label?: string;
   /** Set while only `$Up` / `$Top` were read, so names still come from it. */
   scope?: Scope;
 }
@@ -65,11 +76,15 @@ const MAX_INCLUDE_DEPTH = 4;
 const MAX_INCLUDE_SITES = 10;
 
 export class TemplateModel {
+  private readonly inference: TypeInference;
+
   constructor(
     private readonly php: PhpIndex,
     private readonly templates: TemplateIndex,
     private readonly folders: readonly string[]
-  ) {}
+  ) {
+    this.inference = new TypeInference(php);
+  }
 
   /** Scope at the top of a template: what is inferred plus its `@var` lines. */
   rootScope(filePath: string, source: string, depth = 0): Scope {
@@ -77,7 +92,8 @@ export class TemplateModel {
     for (const annotation of parseVarAnnotations(source, filePath)) {
       const { name } = annotation;
       const known = annotation.type ? undefined : this.resolveInScope(root, name)?.type;
-      root.args.set(name, { type: known ?? this.typeNamed(annotation.type), annotation });
+      const data = root.args.get(name)?.data;
+      root.args.set(name, { type: known ?? this.typeNamed(annotation.type), annotation, data });
     }
     return root;
   }
@@ -100,6 +116,7 @@ export class TemplateModel {
         parseUsedBy(source).length === 0 &&
         template !== undefined &&
         this.php.findRenderersOf(template.name).some((c) => c.lentTemplates.includes(template.name));
+      this.addTemplateData(found, template?.name ?? '');
       return found;
     }
 
@@ -115,12 +132,15 @@ export class TemplateModel {
       const current = scopes[scopes.length - 1];
       merged.partial ||= current.partial || current.type.classes.length === 0;
       merged.type.classes.push(...current.type.classes);
+      merged.type.isInferred ||= current.type.isInferred;
       // An include is given the current item but not the arguments around it, so
-      // those stop here.  A `@var` in a page may describe `customise()` data,
-      // which is part of the item.
-      if (site.template.type !== 'Includes') {
-        current.args.forEach((arg, name) => arg.annotation && merged.args.set(name, arg));
-      }
+      // those stop here.  `customise()` data is part of the item, and a `@var` in
+      // a page may describe some that was not found.
+      current.args.forEach((arg, name) => {
+        if (arg.data || (arg.annotation && site.template.type !== 'Includes')) {
+          merged.args.set(name, arg);
+        }
+      });
 
       const tag = scanTags(text).find((t) => t.start === site.offset)!;
       for (const arg of tag.args.matchAll(/(\w+)\s*=\s*(\$)?/g)) {
@@ -132,6 +152,15 @@ export class TemplateModel {
     }
     merged.type.classes = [...new Set(merged.type.classes)];
     return merged;
+  }
+
+  /** Add what the classes give this template through `customise()`. */
+  private addTemplateData(root: Scope, template: string): void {
+    for (const data of this.inference.templateData(root.type.classes, template)) {
+      if (data.hidesMember || !this.resolveOn(root.type, data.name)) {
+        root.args.set(data.name, { type: typeOf(data.type), data });
+      }
+    }
   }
 
   /**
@@ -194,7 +223,7 @@ export class TemplateModel {
       ? this.resolve(scopes, parseLookup(source, tag.argsStart + at[0].length).segments)?.type
       : current.type; // `<% loop %>` repeats the current scope.
     return {
-      type: { classes: target?.classes ?? [], list: !isLoop && (target?.list ?? false) },
+      type: { ...target, classes: target?.classes ?? [], list: !isLoop && (target?.list ?? false) },
       args: new Map(),
       isLoop,
       partial: current.partial,
@@ -247,7 +276,7 @@ export class TemplateModel {
   private resolveInScope(current: Scope, name: string): Resolved | null {
     const arg = current.args.get(name);
     if (arg) {
-      return { type: arg.type, annotation: arg.annotation };
+      return { ...arg, label: arg.annotation?.type ? undefined : arg.data?.type?.label };
     }
     const found = this.resolveOn(current.type, name);
     if (found) {
@@ -258,6 +287,11 @@ export class TemplateModel {
   }
 
   private resolveOn(type: Type, name: string): Resolved | null {
+    const found = this.memberOn(type, name);
+    return found && type.isInferred ? { ...found, type: { ...found.type, isInferred: true } } : found;
+  }
+
+  private memberOn(type: Type, name: string): Resolved | null {
     if (type.list && LIST_ITEM_METHODS.has(name)) {
       return { type: { classes: type.classes, list: false } };
     }
@@ -280,6 +314,13 @@ export class TemplateModel {
     }
     // `Children()` and `Menu()` are untyped in PHP but always hold pages.
     const page = PAGE_VARIABLES.has(name) ? this.classesNamed('Page') : [];
+    if (page.length === 0) {
+      const self = type.classes.find((c) => this.php.members(c).includes(member)) ?? member.owner;
+      const inferred = this.inference.returnType(member, self);
+      if (inferred) {
+        return { member, type: typeOf(inferred), label: inferred.label };
+      }
+    }
     return { member, type: { classes: page, list: list || page.length > 0 } };
   }
 
@@ -328,6 +369,10 @@ export class TemplateModel {
     }
     return [fqcn];
   }
+}
+
+function typeOf(inferred: Inferred | null): Type {
+  return inferred ? { classes: inferred.classes, list: inferred.list, isInferred: true } : UNKNOWN;
 }
 
 function scope(classes: string[]): Scope {

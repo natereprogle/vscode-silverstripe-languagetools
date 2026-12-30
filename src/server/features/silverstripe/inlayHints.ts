@@ -45,7 +45,7 @@ export function getInlayHints(
     const isLoop = tag?.keyword === 'loop' || tag?.keyword === 'control';
     // Inside a loop the scope is one item, so that is the type to show.
     const type = isLoop ? { ...resolved.type, list: false } : resolved.type;
-    const label = typeLabel(type) || scalarLabel(resolved);
+    const label = resolved.label === 'mixed' ? 'mixed' : typeLabel(type) || scalarLabel(resolved);
     if (!label) {
       continue;
     }
@@ -89,8 +89,8 @@ function isWanted(keyword: string | undefined, settings: SilverStripeSettings['i
 }
 
 /** `string` or `?int`, which have no class but are still worth showing. */
-function scalarLabel({ member, annotation }: Resolved): string {
-  const written = annotation?.type || (member?.kind !== 'relation' && describe(member)) || '';
+function scalarLabel({ member, annotation, label }: Resolved): string {
+  const written = annotation?.type || label || (member?.kind !== 'relation' && describe(member)) || '';
   return /^[?\w\\|]+$/.test(written) && !/^(?:mixed|void|static|self)$/.test(written)
     ? written.split('|').map(shortName).join(' | ')
     : '';

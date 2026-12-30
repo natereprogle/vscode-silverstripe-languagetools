@@ -29,7 +29,7 @@ import {
 } from '../template/builtins';
 import { parseVarAnnotations } from '../template/annotations';
 import { lookupAt, variablesUsed } from '../template/lookup';
-import { needsArguments, shortName, templateName } from '../template/memberNames';
+import { needsArguments, shortName, templateName, typeLabel } from '../template/memberNames';
 import { SILVERSTRIPE_TAG_DEFINITIONS } from './keywords';
 
 const KIND_ICONS: Record<MemberKind, CompletionItemKind> = {
@@ -187,9 +187,13 @@ function completeVariable(
 
   const current = scopes[scopes.length - 1];
   addBuiltins(
-    [...(target.scope?.args ?? [])].map(([name, { annotation }]) => ({
+    [...(target.scope?.args ?? [])].map(([name, { annotation, data, type }]) => ({
       name,
-      detail: annotation ? annotation.type || 'Declared in a comment' : 'Passed to this include',
+      detail: annotation
+        ? annotation.type || 'Declared in a comment'
+        : data
+          ? [data.type?.label ?? typeLabel(type), data.source].filter(Boolean).join(' - ')
+          : 'Passed to this include',
       documentation: annotation?.doc || undefined,
     })),
     0

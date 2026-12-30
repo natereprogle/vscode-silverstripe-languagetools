@@ -89,9 +89,9 @@ export function detectRiskyOutput(
   return issues;
 }
 
-/** Null for fields that can't hold free text, such as numbers, dates and enums. */
-function textKind({ classes, list }: Type, php: PhpIndex): 'plain' | 'html' | null {
-  if (list || classes.length !== 1) {
+/** Null for fields that can't hold free text, such as numbers, dates and enums, or that are only inferred. */
+function textKind({ classes, list, isInferred }: Type, php: PhpIndex): 'plain' | 'html' | null {
+  if (list || isInferred || classes.length !== 1) {
     return null;
   }
   const names = [classes[0], ...php.ancestry(classes[0]).map((c) => c.fqcn)].map((c) =>

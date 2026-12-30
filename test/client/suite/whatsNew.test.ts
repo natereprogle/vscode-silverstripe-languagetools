@@ -7,8 +7,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { HIGHLIGHTS } from '../../../src/client/highlights';
-import { announceUpdate, hasNews, labelChanges, readReleases, renderPage } from '../../../src/client/whatsNew';
+import {
+  hasNews,
+  labelChanges,
+  readHighlights,
+  readReleases,
+  withoutIllustrations,
+} from '../../../src/client/changelog';
+import { announceUpdate, renderPage } from '../../../src/client/whatsNew';
 
 const { Production } = vscode.ExtensionMode;
 
@@ -17,6 +23,7 @@ describe("What's New", function () {
 
   const extension = vscode.extensions.getExtension('natereprogle.silverstripe-language-tools')!;
   const version: string = extension.packageJSON.version;
+  const changelog = readReleases(fs.readFileSync(path.join(extension.extensionPath, 'CHANGELOG.md'), 'utf8'));
   const setting = (value: unknown): Thenable<void> =>
     vscode.workspace
       .getConfiguration('silverstripe')
@@ -50,14 +57,25 @@ describe("What's New", function () {
     await setting(undefined);
   });
 
-  it('counts major and minor updates as news, but not patches or downgrades', () => {
-    assert.ok(hasNews(undefined, '3.1.0'));
-    assert.ok(hasNews('3.0.9', '3.1.0'));
-    assert.ok(hasNews('3.9.0', '3.10.0'));
-    assert.ok(hasNews('3.9.0', '4.0.0'));
-    assert.ok(!hasNews('3.1.0', '3.1.0'));
-    assert.ok(!hasNews('3.1.0', '3.1.1'));
-    assert.ok(!hasNews('4.0.0', '3.9.0'));
+  it('counts every update that adds something as news, but not fixes or downgrades', () => {
+    const releases = readReleases(
+      [
+        '## [Unreleased]\n\n### Added\n\n- Z',
+        '## [3.10.0]\n\n### Added\n\n- A',
+        '## [3.9.2]\n\n### Fixed\n\n- B',
+        '## [3.9.1]\n\n### Added\n\n- C',
+        '## [3.9.0]\n\n### Highlights\n\n#### Added\n\n- D\n',
+      ].join('\n\n')
+    );
+    const news = (seen: string | undefined, current: string): boolean => hasNews(seen, current, releases);
+    assert.ok(news(undefined, '3.9.2'));
+    assert.ok(news('3.8.0', '3.9.0'));
+    assert.ok(news('3.9.0', '3.9.1'));
+    assert.ok(news('3.9.0', '3.9.2'), 'skipped a version that added something');
+    assert.ok(news('3.9.2', '3.10.0'));
+    assert.ok(!news('3.9.1', '3.9.2'));
+    assert.ok(!news('3.10.0', '3.10.0'));
+    assert.ok(!news('3.10.0', '3.9.2'));
   });
 
   it('opens the first time, and not again', async () => {
@@ -104,12 +122,44 @@ describe("What's New", function () {
     assert.deepStrictEqual(label('Just text.'), [': Just text.']);
   });
 
+  it('illustrates additions that have a name, and a picture or code', () => {
+    const added = [
+      '- **Use `loop`.**  First\n  line.\n\n  ![Alt $& text](docs/images/a.gif)',
+      '- **Packaged**: text.\n\n  ![B](https://github.com/x/y/raw/HEAD/docs/images/b-1.png)',
+      "- **Code.**  See:\n\n  ```php\n  if ($a) {\n      b('$&');\n  }\n  ```",
+      '- **No picture.**  Text.',
+      '- No name.\n\n  ![C](docs/images/c.png)',
+    ].join('\n\n');
+    const releases = readReleases(
+      `## [2.2.0]\n\n### Added\n\n- **Newer.**\n\n  ![](docs/images/n.png)\n\n## [2.1.1]\n\n### Added\n\n${added}\n\n` +
+        '### Fixed\n\n- **Fix.**\n\n  ![D](docs/images/d.png)\n\n' +
+        '## [2.1.0]\n\n### Added\n\n- **Earlier.**  E.\n\n  ![E](docs/images/e.png)\n\n' +
+        '## [2.0.0]\n\n### Added\n\n- **Old.**\n\n  ![F](docs/images/f.png)\n'
+    );
+    const highlights = readHighlights(releases, '2.1.1');
+    assert.deepStrictEqual(
+      highlights.map(({ title, text, image }) => [title, text, image?.file, image?.alt]),
+      [
+        ['Use `loop`', 'First\nline.', 'a.gif', 'Alt $& text'],
+        ['Packaged', ': text.', 'b-1.png', 'B'],
+        ['Code', "See:\n\n```php\nif ($a) {\n    b('$&');\n}\n```", undefined, undefined],
+        ['Earlier', 'E.', 'e.png', 'E'],
+      ]
+    );
+    assert.strictEqual(
+      withoutIllustrations(releases[1].markdown, highlights),
+      '### Added\n\n- **Use `loop`.**  First\n  line.\n\n- **Packaged**: text.\n\n- **Code.**  See:\n\n' +
+        '- **No picture.**  Text.\n\n- No name.\n\n### Fixed\n\n- **Fix.**'
+    );
+  });
+
   it('packages every picture it shows', () => {
     const root = extension.extensionPath;
     const packaged = fs.readFileSync(path.join(root, '.vscodeignore'), 'utf8').split('\n');
-    for (const { image } of HIGHLIGHTS.items) {
-      assert.ok(fs.existsSync(path.join(root, 'docs/images', image)), image);
-      assert.ok(packaged.includes(`!docs/images/${image}`), image);
+    const pictures = readHighlights(changelog, version).flatMap(({ image }) => image?.file ?? []);
+    for (const file of pictures) {
+      assert.ok(fs.existsSync(path.join(root, 'docs/images', file)), file);
+      assert.ok(packaged.includes(`!docs/images/${file}`), file);
     }
   });
 
@@ -117,7 +167,8 @@ describe("What's New", function () {
     const webview = { cspSource: 'test:', asWebviewUri: (uri: vscode.Uri) => uri } as unknown as vscode.Webview;
     const html = await renderPage(installed(), webview);
     assert.ok(html.includes(`What's New in ${version}`));
-    assert.strictEqual(html.match(/<section>/g)?.length ?? 0, version.startsWith(`${HIGHLIGHTS.version}.`) ? HIGHLIGHTS.items.length : 0);
+    assert.strictEqual(html.match(/<section>/g)?.length ?? 0, readHighlights(changelog, version).length);
+    assert.ok(!/<img|<pre/.test(html.slice(html.indexOf('<aside'))), 'illustrations are not repeated');
     const open = html.match(/<details open>[\s\S]*?<\/details>/g)!;
     assert.strictEqual(open.length, 1);
     assert.ok(open[0].includes(`>${version}<`));

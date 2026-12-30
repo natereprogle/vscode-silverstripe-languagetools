@@ -6,29 +6,93 @@ this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [3.1.1] - 2026-12-30
+
+### Added
+
+- **`customise()` data in templates.**  Completion, types, hover and Go to Definition
+  for what PHP passes with `customise()`, `renderWith($template, $data)`, or by
+  returning it from a controller action.  With this, `App/Archive.ss` offers `$Posts`
+  and knows that each one is a `Post`.  A name given in several places with different
+  types shows as `mixed`.
+
+  ```php
+  return $this->customise([
+      'Posts' => Post::get()->sort('Created DESC'),
+  ])->renderWith('App/Archive');
+  ```
+
+- **Types of methods that don't declare one.**  They are worked out from what the
+  method returns, and are never used for a warning.  With this, `<% loop $LatestPosts %>`
+  shows `Post`.
+
+  ```php
+  public function getLatestPosts()
+  {
+      return $this->Posts()->limit(3);
+  }
+  ```
+
+- `@var` above a PHP property gives its type.
+
+### Changed
+
+- **What's New** is made from this changelog, and also opens after a patch that adds
+  something.
+
+### Fixed
+
+- `@return T`, `class-string<T>` and `array<int, array{...}>` are no longer taken for
+  classes.
+
 ## [3.1.0] - 2026-12-29
 
 ### Added
 
-- **Inline types** in `<% loop %>`, `<% with %>`, `<% if %>` and `<% else_if %>`,
-  and optionally after printed variables.
+- **Extract to include.**  Select some markup and move it to its own file.  Anything the
+  include can't reach by itself, such as `$Up.Title`, is passed for you.  Folders,
+  naming, arguments and more are set with `silverstripe.extractInclude.*`, or for the
+  whole project in `ssconfig.json`.
+
+  ![Part of a loop moves to a new file, and an include tag takes its place](docs/images/extract-include.gif)
+
+- **Unknown variables are pointed out.**  A misspelled variable prints nothing, so it is
+  easy to miss.  `SS_H002` reports names the class does not have, with a fix when there
+  is a close match.
+
+  ![$Titel is reported as unknown, and a quick fix changes it to $Title](docs/images/quick-fix.gif)
+
+- **Inline types** in `<% loop %>`, `<% with %>`, `<% if %>` and `<% else_if %>`, and
+  optionally after printed variables.  Cmd or Ctrl+click one to open its class.
+
+  ![A template with the type shown after each loop, with and if](docs/images/inline-types.png)
+
 - **Links between PHP and templates.**  Templates show what renders and includes
   them, and PHP classes and members show which templates use them.
+
+  ![A PHP class with "Used in 2 templates" above its fields](docs/images/php-links.png)
+
+- **Go to Template or PHP Class.**  Press `Alt+O`, or `Ctrl+Option+O` on a Mac, to go
+  from a template to the PHP that renders it, and again to go back.  From an include, it
+  goes to the templates that include it.
+
+  ![A template switches to the renderWith() call that names it, and back again](docs/images/go-to-template.gif)
+
+- **Surround with.**  Select some markup and wrap it in `if`, `loop`, `with` or `cached`
+  from the lightbulb, then type the condition.  It also works inside attributes.
+
+  ![A paragraph is wrapped in an if block, and $Summary is typed as its condition](docs/images/surround-with.gif)
+
+- **Template map.**  `SilverStripe Templates` in the Explorer maps every class to its
+  templates and includes, and lists templates that may be unused.
+
+  ![The template map, with classes, includes and a template that may be unused](docs/images/template-map.png)
+
 - **Find All References** for variables, includes and PHP members.
-- **Template map** in the Explorer, including templates that may be unused.
-- **Extract to include**, which passes what an include can't reach by itself.
-  Folders, naming, arguments and more are set with `silverstripe.extractInclude.*`,
-  or for the whole project in `ssconfig.json`.
-- **Go to Template or PHP Class** goes from a template to the PHP that renders it, and
-  back: `Alt+O`, or `Ctrl+Option+O` on a Mac.  From an include, it goes to the
-  templates that include it.
-- **Surround with** wraps the selected markup in `if`, `loop`, `with` or `cached`, from
-  the lightbulb.  It also works inside attributes.
 - **Template names in PHP**: completion and Go to Definition in calls such as
   `renderWith('App/Card')`.
 - **Outline, breadcrumbs, and templates in Go to Symbol in Workspace.**
 - **Translations**: completion, hover and Go to Definition for `<%t %>`.
-- `SS_H002` reports names the class does not have, with a suggestion.
 - `SS_W004` reports text fields printed without the right escaping.
 - `SS_W005` reports translations with no text to show.
 - `SS_W006` reports include arguments that the include never uses.

@@ -72,6 +72,21 @@ too: `<% if $Author: Person %>`.  `Cmd/Ctrl+Click` a type to open its class.
 Nothing is shown when a type is unknown.  Choose where they appear with
 `silverstripe.inlayHints.*`.
 
+A method needs no return type for this: `return Post::get()->filter(...)` is read as
+a list of `Post`.  Types worked out this way are used for hints, completion, hover
+and navigation, but never for a warning.
+
+### Data from `customise()`
+
+```php
+return $this->customise(['Posts' => Post::get()])->renderWith('App/Archive');
+```
+
+`App/Archive.ss` then offers `$Posts` and knows it holds `Post`.  Go to Definition opens
+the key in PHP.  This also covers `renderWith($template, $data)`, arrays built up in a
+variable or a helper method, `ArrayData`, and what a controller's actions return.  When
+several places give the same name with different types, it shows as `mixed`.
+
 ### Links between PHP and templates
 
 ![A PHP class with "Used in 2 templates" above its fields](docs/images/php-links.png)
@@ -223,6 +238,7 @@ This only reports a name when everything it could come from is known.  It stays
 quiet when:
 
 - the class, or any parent, trait or extension of it, isn't known
+- its type was worked out from code rather than declared
 - one of them has `__get` or `__call`, or calls `customise($data)`
 - a subclass has the name, or your PHP passes it to a template
 - the template is rendered for another object, as in `$form->setTemplate()`
@@ -444,10 +460,11 @@ Allowed values are `off`, `hint`, `information`, `warning` and `error`.
 ## Known limitations
 
 1. **Some links only exist at runtime.**  Template names built from variables,
-   and members added through `__get` or `customise()` without an annotation,
-   can't be found.  Use `@used-by` and `@var`, or add `@property` / `@method` to the class.
-2. **Types come from declarations.**  A method with no return type and no
-   `@return` offers nothing after its `.`.
+   members added through `__get`, and `customise()` data that a method is given as
+   a parameter can't be found.  Use `@used-by` and `@var`, or add `@property` / `@method` to the class.
+2. **Not every type can be worked out.**  A method with no return type or `@return`
+   gets one only if each of its `return`s is understood.  Constants, `match` and
+   the fields of an `ArrayData` are not.
 3. **`jsconfig.json` does not apply inside `<script>`.**  Scripts know their own
    variables and the browser's APIs, but not the rest of your project.
 4. **`.html` files stay with VS Code's HTML support**, apart from the format

@@ -10,6 +10,8 @@
  * offsets) so they can never be mistaken for code.
  */
 
+import { FunctionBody, type PhpExpr, type PhpSource } from './phpExpressions';
+import { mask, matchBracket, splitTopLevel, within } from './phpText';
 import { normaliseName } from './templateIndex';
 
 export interface TypeRef {
@@ -37,6 +39,17 @@ export interface PhpMember {
   isPublic: boolean;
   /** Methods only. */
   params?: PhpParam[];
+  /** What its code returns, when that says more than its declaration. */
+  returns?: PhpExpr[];
+}
+
+/** A `renderWith()` call. */
+export interface PhpRender {
+  /** Empty when the name is worked out at runtime. */
+  templates: string[];
+  /** The object it is called on, with any `customise()`, and its second argument. */
+  data: PhpExpr[];
+  method: string;
 }
 
 export interface PhpParam {
@@ -63,6 +76,9 @@ export interface PhpClass {
   templates: string[];
   /** Those of `templates` it may render for another object, as in `$form->setTemplate('Form')`. */
   lentTemplates: string[];
+  renders: PhpRender[];
+  /** `$allowed_actions`: methods whose result is given to the class's own templates. */
+  actions: string[];
   /** Strings in its code that could be a template's name. */
   literals: string[];
   /** Its members can't all be listed: it has `__get`, or `customise($data)`. */
@@ -71,8 +87,6 @@ export interface PhpClass {
   providedNames: string[];
 }
 
-const OPAQUE_RE =
-  /<<<[ \t]*(['"]?)(\w+)\1\r?\n[\s\S]*?\n[ \t]*\2\b|\/\*[\s\S]*?\*\/|\/\/[^\n]*|#(?!\[)[^\n]*|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"/g;
 const CLASS_RE =
   /(?<![:\w$>\\])(?:class|trait|interface)\s+(\w+)(?:\s+extends\s+([\w\\]+))?[^{;]*\{/g;
 const METHOD_RE =
@@ -80,7 +94,7 @@ const METHOD_RE =
 const PROPERTY_RE =
   /\b(public|protected|private|var)\s+((?:(?:static|readonly)\s+)*)(\??[\w\\|&]+\s+)?\$(\w+)/g;
 const CONFIG_RE =
-  /\bstatic\s+(?:\??[\w\\|]+\s+)?\$(db|fixed_fields|casting|has_one|belongs_to|has_many|many_many|belongs_many_many|extensions|template|templates|controller_template)\s*=\s*/g;
+  /\bstatic\s+(?:\??[\w\\|]+\s+)?\$(db|fixed_fields|casting|has_one|belongs_to|has_many|many_many|belongs_many_many|extensions|allowed_actions|template|templates|controller_template)\s*=\s*/g;
 /** Up to the `(` of a call whose first argument names a template. */
 export const RENDER_CALL =
   '(?:->|::)\\s*(?:renderWith|setTemplate|setHTMLTemplate|setPlainTemplate|setFieldHolderTemplate)\\s*\\(|\\bSSViewer(?:::create)?\\s*\\(';
@@ -97,21 +111,14 @@ const PROVIDED_RE = /(['"])([A-Za-z_]\w*)\1\s*(?:=>|\]\s*=(?!=))|->\s*([A-Za-z_]
 const OWN_RENDER_RE = /\$this\s*(?:->\s*customise\s*\([\s\S]*\)\s*)?$/;
 const LITERAL_RE = /(['"])([A-Za-z_][\w\\/-]*)\1/g;
 
+/** Declared types that leave open what a template gets. */
+const VAGUE_RE = /^\??(?:mixed|array|iterable|object)(?:\|null)?$/i;
+
 const LIST_CONFIG = new Set(['has_many', 'many_many', 'belongs_many_many']);
 const PRIMITIVES = new Set([
   'string', 'int', 'integer', 'float', 'double', 'bool', 'boolean', 'true', 'false', 'array',
   'void', 'null', 'mixed', 'never', 'object', 'iterable', 'callable', 'resource', 'scalar',
 ]);
-
-function mask(content: string): { code: string; text: string } {
-  const blank = (s: string): string => s.replace(/[^\n]/g, ' ');
-  return {
-    /** Comments and strings blanked: safe to match structure against. */
-    code: content.replace(OPAQUE_RE, blank),
-    /** Only comments blanked: safe to read string values from. */
-    text: content.replace(OPAQUE_RE, (s) => (/^(?:\/|#)/.test(s) ? blank(s) : s)),
-  };
-}
 
 /** A template named by a string in PHP.  The offsets leave out the quotes. */
 export interface RenderedName {
@@ -170,7 +177,7 @@ export function parsePhp(content: string, filePath: string): PhpClass[] {
   if (matches.length === 0) {
     return classes;
   }
-  const names = new NameResolver(code.slice(0, matches[0].index));
+  const names = new NameResolver(code.slice(0, matches[0].index), content);
 
   for (const m of matches) {
     const bodyStart = m.index + m[0].length - 1;
@@ -186,6 +193,8 @@ export function parsePhp(content: string, filePath: string): PhpClass[] {
       members: [],
       templates: [],
       lentTemplates: [],
+      renders: [],
+      actions: [],
       literals: [],
       isDynamic: false,
       providedNames: [],
@@ -195,16 +204,17 @@ export function parsePhp(content: string, filePath: string): PhpClass[] {
     };
 
     readConfig(code, text, bodyStart, bodyEnd, names, cls, add);
-    readMethods(content, code, text, bodyStart, bodyEnd, names, add);
+    readMethods({ content, code, text, position, names }, bodyStart, bodyEnd, cls, add);
     readTemplateData(code, text, bodyStart, bodyEnd, cls);
 
     for (const p of within(PROPERTY_RE, code, bodyStart, bodyEnd)) {
       if (!p[2].includes('static')) {
+        const annotated = names.annotation(/@var\s+([\w\\?|[\]-]+(?:<[^>\n]*>+)?)/.exec(docblockBefore(content, p.index))?.[1]);
         add(p.index + p[0].length - p[4].length, {
           name: p[4],
           kind: 'property',
-          detail: p[3]?.trim(),
-          type: names.type(p[3]),
+          detail: p[3]?.trim() ?? annotated,
+          type: names.type(p[3]) ?? names.type(annotated),
           isPublic: p[1] === 'public' || p[1] === 'var',
         });
       }
@@ -262,6 +272,10 @@ function readConfig(
     }
     for (const [from, to] of splitTopLevel(code, valueStart + array[0].length, valueEnd)) {
       const entry = text.slice(from, to);
+      if (key === 'allowed_actions') {
+        cls.actions.push(...[...entry.matchAll(/^\s*(['"])(\w+)\1/g)].map((m) => m[2]));
+        continue;
+      }
       if (key === 'extensions') {
         const name = names.reference(entry.replace(/^[\s\S]*=>/, ''));
         if (name) {
@@ -305,14 +319,14 @@ function readConfig(
 }
 
 function readMethods(
-  content: string,
-  code: string,
-  text: string,
+  source: PhpSource & { names: NameResolver },
   start: number,
   end: number,
-  names: NameResolver,
+  cls: PhpClass,
   add: AddMember
 ): void {
+  const { content, code, text, names } = source;
+  const rendersAny = code.includes('renderWith');
   for (const m of within(METHOD_RE, code, start, end)) {
     const name = m[2];
     if (name.startsWith('__')) {
@@ -322,21 +336,59 @@ function readMethods(
     const close = matchBracket(code, open);
     const declared = /^\s*:\s*([?\w\\|&() \t]+)/.exec(code.slice(close + 1, close + 200))?.[1].trim();
     const doc = docblockBefore(content, m.index);
-    const annotated = /@return\s+(\$this|[\w\\?|[\]]+(?:<[^>\n]*>+)?)/.exec(doc)?.[1];
+    const annotated = names.annotation(/@return\s+(\$this|[\w\\?|[\]-]+(?:<[^>\n]*>+)?)/.exec(doc)?.[1]);
     const declaredType = names.type(declared);
     const annotatedType = names.type(annotated);
+    // An annotation can say what a list holds; a native type cannot.
+    const type = declaredType?.name ? declaredType : (annotatedType ?? declaredType);
+    const detail = annotatedType?.list ? annotated : (declared ?? annotated);
+    const params = readParams(splitTopLevel(code, open + 1, close).map((p) => text.slice(...p)), doc);
+
+    const [bodyStart, bodyEnd] = bodyAfter(code, close);
+    const body = new FunctionBody(source, bodyStart, bodyEnd, params.map((p) => ({ name: p.name, type: paramType(p, doc, names) })));
+    const isCustomised = /\bcustomise\b/.test(code.slice(bodyStart, bodyEnd));
+    const isDeclared = type?.name || (!type && detail && !VAGUE_RE.test(detail));
+    const returns = !isDeclared || isCustomised ? body.returns() : [];
 
     add(m.index + m[0].lastIndexOf(name), {
       name,
       kind: 'method',
-      // An annotation can say what a list holds; a native type cannot.
-      type: declaredType?.name ? declaredType : (annotatedType ?? declaredType),
-      detail: annotatedType?.list ? annotated : (declared ?? annotated),
+      type,
+      detail,
       doc: docSummary(doc),
       isPublic: !/\b(?:private|protected|static)\b/.test(m[1]),
-      params: readParams(splitTopLevel(code, open + 1, close).map((p) => text.slice(...p)), doc),
+      params,
+      ...(returns.length > 0 && { returns }),
     });
+
+    const renders = rendersAny ? within(/(?:\?->|->)\s*renderWith\s*\(/g, code, bodyStart, bodyEnd) : [];
+    for (const r of renders) {
+      const call = r.index + r[0].length - 1;
+      const [template, data] = splitTopLevel(code, call + 1, matchBracket(code, call));
+      if (template) {
+        cls.renders.push({
+          templates: templateNames(text.slice(...template), names, cls.fqcn),
+          data: [body.receiver(r.index), ...(data ? [body.read(...data)] : [])],
+          method: name,
+        });
+      }
+    }
   }
+}
+
+/** `[start, end]` of the `{ }` after a method's parameters; empty if abstract. */
+function bodyAfter(code: string, close: number): [number, number] {
+  const open = code.indexOf('{', close);
+  const semicolon = code.indexOf(';', close);
+  return open === -1 || (semicolon !== -1 && semicolon < open) ? [close, close] : [open, matchBracket(code, open)];
+}
+
+/** The native type of a parameter, or the one in its `@param`. */
+function paramType({ label, name }: PhpParam, doc: string, names: NameResolver): string | undefined {
+  const native = /^(?:(?:public|protected|private|readonly)\s+)*([?\w\\|]+)\s+[&.]*\$/.exec(label)?.[1];
+  return native && !VAGUE_RE.test(native)
+    ? native
+    : (names.annotation(new RegExp(`@param\\s+([^\\s$]+)\\s+[&.]*\\$${name}\\b`).exec(doc)?.[1]) ?? native);
 }
 
 /** What the class gives to templates beyond its own members. */
@@ -347,12 +399,7 @@ function readTemplateData(code: string, text: string, start: number, end: number
       cls.isDynamic = true;
     }
     const close = matchBracket(code, m.index + m[0].length - 1);
-    const open = code.indexOf('{', close);
-    const semicolon = code.indexOf(';', close);
-    if (open === -1 || (semicolon !== -1 && semicolon < open)) {
-      continue; // Abstract.
-    }
-    const body = text.slice(open, matchBracket(code, open));
+    const body = text.slice(...bodyAfter(code, close));
     for (const name of body.matchAll(PROVIDED_RE)) {
       provided.add(name[2] ?? name[3]);
     }
@@ -398,13 +445,13 @@ function readParams(sources: string[], doc: string): PhpParam[] {
 function readAnnotations(doc: string, docEnd: number, names: NameResolver, add: AddMember): void {
   const start = docEnd - doc.length;
   for (const m of doc.matchAll(
-    /@(property(?:-read)?|method)\s+(?:static\s+)?([\w\\?|[\]]+(?:<[^>\n]*>+)?)\s+\$?(\w+)/g
+    /@(property(?:-read)?|method)\s+(?:static\s+)?([\w\\?|[\]-]+(?:<[^>\n]*>+)?)\s+\$?(\w+)/g
   )) {
     add(start + m.index + m[0].length - m[3].length, {
       name: m[3],
       kind: m[1] === 'method' ? 'method' : 'property',
-      type: names.type(m[2]),
-      detail: m[2],
+      type: names.type(names.annotation(m[2])),
+      detail: names.annotation(m[2]),
       isPublic: true,
     });
   }
@@ -436,7 +483,11 @@ class NameResolver {
   private readonly namespace: string;
   private readonly imports = new Map<string, string>();
 
-  constructor(header: string) {
+  /** Placeholders such as the `T` of `@template T`, which are not classes. */
+  private readonly placeholders: Set<string>;
+
+  constructor(header: string, content = '') {
+    this.placeholders = new Set(['T', ...[...content.matchAll(/@template(?:-\w+)?\s+(\w+)/g)].map((m) => m[1])]);
     this.namespace = /\bnamespace\s+([\w\\]+)/.exec(header)?.[1] ?? '';
     for (const m of header.matchAll(/^\s*use\s+(?!function\b|const\b)([\w\\]+)(?:\{([^}]*)\})?(?:\s+as\s+(\w+))?\s*;/gm)) {
       const imported = m[2]
@@ -472,6 +523,22 @@ class NameResolver {
     return literal ? literal[2].replace(/\\\\/g, '\\').replace(/^\\/, '') : null;
   }
 
+  /**
+   * A docblock type in plain PHP terms: `class-string<Foo>` is a `string`.
+   * Undefined for a placeholder, which says nothing by itself.
+   */
+  annotation(raw: string | undefined): string | undefined {
+    const plain = raw
+      ?.replace(/\b(?:[a-z]+-)+string\b(?:<[^>]*>)?/g, 'string')
+      .replace(/\b(?:[a-z]+-)+(int|array|list)\b/g, '$1')
+      .replace(/\barray-key\b/g, 'int|string');
+    return plain?.split('|').some((part) => this.isPlaceholder(part.replace(/^\?/, ''))) ? undefined : plain;
+  }
+
+  private isPlaceholder(name: string): boolean {
+    return this.placeholders.has(name) && !this.imports.has(name.toLowerCase());
+  }
+
   type(raw: string | undefined): TypeRef | undefined {
     if (!raw) {
       return undefined;
@@ -487,9 +554,11 @@ class NameResolver {
         if (/\bstatic\b/.test(item)) {
           return { name: 'static', list: true };
         }
-        return { name: PRIMITIVES.has(item.toLowerCase()) ? null : this.resolve(item), list: true };
+        return { name: PRIMITIVES.has(item.toLowerCase()) || this.isPlaceholder(item) ? null : this.resolve(item), list: true };
       }
-      if (/List$/.test(name)) {
+      const generic = /^([\w\\]+)[<{]/.exec(name)?.[1];
+      if (/List$/.test(generic ?? name) || (generic && PRIMITIVES.has(generic.toLowerCase()))) {
+        // `array<int, array{…}>`: a list, but not of anything with a class.
         return { name: null, list: true };
       }
       if (name && !PRIMITIVES.has(name.replace(/^\\/, '').toLowerCase())) {
@@ -506,50 +575,6 @@ export function parseType(raw: string): TypeRef | undefined {
 }
 
 /* ── text helpers ────────────────────────────────────────────────────────── */
-
-function* within(re: RegExp, text: string, start: number, end: number): Generator<RegExpExecArray> {
-  const scanner = new RegExp(re);
-  scanner.lastIndex = start;
-  let m: RegExpExecArray | null;
-  while ((m = scanner.exec(text)) !== null && m.index < end) {
-    yield m;
-  }
-}
-
-/** Offset of the bracket closing the one at `open` (end of text if none). */
-function matchBracket(code: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < code.length; i += 1) {
-    const c = code[i];
-    if (c === '(' || c === '[' || c === '{') {
-      depth += 1;
-    } else if (c === ')' || c === ']' || c === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        return i;
-      }
-    }
-  }
-  return code.length;
-}
-
-/** `[start, end]` of each non-empty comma-separated part. */
-function splitTopLevel(code: string, start: number, end: number): [number, number][] {
-  const parts: [number, number][] = [];
-  let from = start;
-  for (let i = start; i <= end; i += 1) {
-    if (i === end || code[i] === ',') {
-      // Strings are blanked in `code`, so test for width rather than content.
-      if (i > from) {
-        parts.push([from, i]);
-      }
-      from = i + 1;
-    } else if ('([{'.includes(code[i])) {
-      i = matchBracket(code, i);
-    }
-  }
-  return parts;
-}
 
 /** The docblock directly above `offset`, up to and including the gap. */
 function docblockBefore(content: string, offset: number): string {

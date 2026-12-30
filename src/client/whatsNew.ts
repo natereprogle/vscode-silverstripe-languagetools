@@ -4,35 +4,30 @@
  * The "What's New" page.  It opens by itself the first time the extension runs
  * and after an update that adds something, and from the Command Palette.
  *
- * On the left are the pictures from highlights.ts, and on the right is
- * CHANGELOG.md with a label for each kind of change.  The page has no scripts and
- * loads nothing from the internet.
+ * Everything on it comes from CHANGELOG.md: the illustrated additions on the left,
+ * and every version on the right with a label for each kind of change.  See
+ * changelog.ts for how to illustrate one.  The page has no scripts and loads
+ * nothing from the internet.
  */
 
 import * as vscode from 'vscode';
 
-import { HIGHLIGHTS, type Highlight } from './highlights';
+import {
+  hasNews,
+  labelChanges,
+  readHighlights,
+  readReleases,
+  withoutIllustrations,
+  type Highlight,
+  type Release,
+} from './changelog';
 import { logError } from './logger';
 
 const SEEN = 'whatsNew.version';
 const COMMAND = 'silverstripe.whatsNew';
 const REPOSITORY = 'https://github.com/natereprogle/vscode-silverstripe-languagetools';
 
-/** The changelog's headings, and the CSS class that labels what is below them. */
-const KINDS: Record<string, string> = {
-  added: 'new',
-  changed: 'changed',
-  fixed: 'fixed',
-  removed: 'removed',
-};
-
 let panel: vscode.WebviewPanel | undefined;
-
-export interface Release {
-  version: string;
-  date: string;
-  markdown: string;
-}
 
 export function registerWhatsNew(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
@@ -45,7 +40,11 @@ export function registerWhatsNew(context: vscode.ExtensionContext): void {
 export async function announceUpdate(context: vscode.ExtensionContext): Promise<void> {
   try {
     const { version } = context.extension.packageJSON as { version: string };
-    const isNews = hasNews(context.globalState.get<string>(SEEN), version);
+    const seen = context.globalState.get<string>(SEEN);
+    if (seen === version) {
+      return;
+    }
+    const isNews = hasNews(seen, version, readReleases(await readChangelog(context.extensionUri)));
     // A page that opens by itself would take the focus from the tests.
     if (!isNews || context.extensionMode === vscode.ExtensionMode.Test) {
       return;
@@ -58,27 +57,6 @@ export async function announceUpdate(context: vscode.ExtensionContext): Promise<
   } catch (error) {
     logError("Could not open What's New.", error);
   }
-}
-
-/** Whether `current` is a new major or minor version.  Patches only fix things. */
-export function hasNews(seen: string | undefined, current: string): boolean {
-  if (!seen) {
-    return true;
-  }
-  const [major, minor] = current.split('.').map(Number);
-  const [seenMajor, seenMinor] = seen.split('.').map(Number);
-  return major > seenMajor || (major === seenMajor && minor > seenMinor);
-}
-
-export function readReleases(changelog: string): Release[] {
-  return changelog
-    .split(/^(?=## \[)/m)
-    .flatMap((markdown) => {
-      const heading = /^## \[([^\]]+)\](?:[ \t]*-[ \t]*(.*))?/.exec(markdown);
-      return heading
-        ? { version: heading[1], date: heading[2]?.trim() ?? '', markdown: markdown.slice(heading[0].length).trim() }
-        : [];
-    });
 }
 
 async function showWhatsNew(context: vscode.ExtensionContext): Promise<void> {
@@ -107,38 +85,17 @@ async function showWhatsNew(context: vscode.ExtensionContext): Promise<void> {
   }
 }
 
-/**
- * A version's changes, split by heading so that each part can be labelled.  The
- * highlights stand in for the full list when a version has them.
- */
-export function labelChanges(markdown: string): { kind: string; markdown: string }[] {
-  const highlights = /^### Highlights\n([\s\S]*?)(?=^### |(?![\s\S]))/m.exec(markdown);
-  let above: { depth: number; kind: string }[] = [];
-  return (highlights?.[1] ?? markdown).split(/^(?=#{3,} )/m).flatMap((part) => {
-    const heading = /^(#+) +(.*)\n?/.exec(part);
-    if (!heading) {
-      return part.trim() ? [{ kind: '', markdown: part.trim() }] : [];
-    }
-    const depth = heading[1].length;
-    above = above.filter((h) => h.depth < depth);
-    const own = KINDS[heading[2].trim().toLowerCase()];
-    const kind = own ?? above[above.length - 1]?.kind ?? '';
-    above.push({ depth, kind });
-    // The label says the same as the heading would.
-    const body = (own ? part.slice(heading[0].length) : part).trim();
-    return body ? [{ kind, markdown: body }] : [];
-  });
-}
-
 export async function renderPage(context: vscode.ExtensionContext, webview: vscode.Webview): Promise<string> {
   const { id, packageJSON } = context.extension;
   const { version } = packageJSON as { version: string };
   const asset = (...path: string[]): string =>
     webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, ...path)).toString();
-  const releases = await Promise.all(
-    readReleases(await readChangelog(context.extensionUri)).map((r) => renderRelease(r, r.version === version))
+  const releases = readReleases(await readChangelog(context.extensionUri));
+  const highlights = readHighlights(releases, version);
+  const sections = await Promise.all(
+    highlights.map((h) => renderHighlight(h, h.image && asset('docs', 'images', h.image.file)))
   );
-  const highlights = version.startsWith(`${HIGHLIGHTS.version}.`) ? HIGHLIGHTS.items : [];
+  const changes = await Promise.all(releases.map((r) => renderRelease(r, r.version === version, highlights)));
   const nonce = crypto.randomUUID();
 
   return `<!DOCTYPE html>
@@ -164,7 +121,7 @@ export async function renderPage(context: vscode.ExtensionContext, webview: vsco
     <a href="${commandUri('workbench.action.openSettings', `@ext:${id}`)}">Settings</a>
     <a href="${REPOSITORY}/issues">Report an issue</a>
   </nav>
-  ${highlights.map((h) => renderHighlight(h, asset('docs', 'images', h.image))).join('\n')}
+  ${sections.join('\n')}
   <footer>
     Shown after updates that add something.
     <a href="${commandUri('workbench.action.openSettings', 'silverstripe.whatsNew.showAfterUpdates')}">Change this</a>
@@ -172,33 +129,40 @@ export async function renderPage(context: vscode.ExtensionContext, webview: vsco
 </main>
 <aside tabindex="0" aria-label="Changelog">
   <h2>Changelog</h2>
-  ${releases.join('\n')}
+  ${changes.join('\n')}
   <p><a href="${REPOSITORY}/blob/main/CHANGELOG.md">Full changelog</a></p>
 </aside>
 </body>
 </html>`;
 }
 
-function renderHighlight({ title, text, alt }: Highlight, image: string): string {
-  const prose = escapeHtml(text).replace(/`([^`]+)`/g, '<code>$1</code>');
+async function renderHighlight({ title, text, image }: Highlight, source?: string): Promise<string> {
+  const heading = escapeHtml(title).replace(/`([^`]+)`/g, '<code>$1</code>');
   return `<section>
-    <h2>${escapeHtml(title)}</h2>
-    <p>${prose}</p>
-    <img src="${image}" alt="${escapeHtml(alt)}">
+    <h2>${heading}</h2>
+    ${await renderMarkdown(text)}
+    ${image ? `<img src="${source}" alt="${escapeHtml(image.alt)}">` : ''}
   </section>`;
 }
 
-async function renderRelease({ version, date, markdown }: Release, isOpen: boolean): Promise<string> {
+async function renderRelease(
+  { version, date, markdown }: Release,
+  isOpen: boolean,
+  highlights: Highlight[]
+): Promise<string> {
   const parts = await Promise.all(
-    labelChanges(markdown).map(async (part) => {
-      const html = await vscode.commands.executeCommand<string>('markdown.api.render', part.markdown);
-      return `<div class="changes ${part.kind}">${html}</div>`;
-    })
+    labelChanges(withoutIllustrations(markdown, highlights)).map(
+      async (part) => `<div class="changes ${part.kind}">${await renderMarkdown(part.markdown)}</div>`
+    )
   );
   return `<details${isOpen ? ' open' : ''}>
     <summary><span class="version">${escapeHtml(version)}</span> <time>${escapeHtml(date)}</time></summary>
     ${parts.join('\n')}
   </details>`;
+}
+
+function renderMarkdown(markdown: string): Thenable<string> {
+  return vscode.commands.executeCommand<string>('markdown.api.render', markdown);
 }
 
 function escapeHtml(text: string): string {
@@ -241,6 +205,8 @@ section h2 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
 section p { max-width: 65ch; margin: 0 0 14px; }
 section img { display: block; width: 100%; height: auto; border: 1px solid var(--vscode-panel-border); border-radius: 8px; }
 code { padding: 1px 4px; border-radius: 3px; color: inherit; background: var(--vscode-textCodeBlock-background); font-family: var(--vscode-editor-font-family); font-size: 0.92em; }
+pre { margin: 0 0 14px; padding: 12px 16px; overflow-x: auto; border: 1px solid var(--vscode-panel-border); border-radius: 8px; background: var(--vscode-textCodeBlock-background); line-height: 1.5; }
+pre code { padding: 0; background: none; }
 footer { color: var(--vscode-descriptionForeground); font-size: 12px; }
 
 aside { padding: 40px 24px 24px; border-left: 1px solid var(--vscode-panel-border); background: var(--vscode-sideBar-background); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
