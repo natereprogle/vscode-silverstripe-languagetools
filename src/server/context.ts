@@ -16,7 +16,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 
 import { SILVERSTRIPE_LANGUAGE_ID } from '../shared/constants';
-import { IndexChangedNotification } from '../shared/protocol';
+import { IndexChangedNotification, IndexingNotification } from '../shared/protocol';
 import { runDiagnostics } from './features/diagnostics/runDiagnostics';
 import { Project } from './features/indexer/project';
 import { logError } from './logger';
@@ -61,11 +61,15 @@ export const refresh = {
 };
 
 /** Index changes can fix or break includes, so re-check what is open. */
-export const project = new Project(() => {
-  publishAllDiagnostics();
-  refresh.all();
-  void connection.sendNotification(IndexChangedNotification);
-});
+export const project = new Project(
+  () => {
+    publishAllDiagnostics();
+    refresh.all();
+    void connection.sendNotification(IndexChangedNotification);
+  },
+  // For the status bar.
+  (status) => void connection.sendNotification(IndexingNotification, status)
+);
 
 /**
  * Text of the open templates, which may not be saved yet, by path.

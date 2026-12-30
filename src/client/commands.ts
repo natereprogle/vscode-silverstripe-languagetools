@@ -103,7 +103,7 @@ export function registerCommands(
   );
 
   context.subscriptions.push(
-    // Rebuild the index and report how much was found.
+    // Rebuild the index.  `indexStatus.ts` shows progress and outcome in the status bar.
     vscode.commands.registerCommand('silverstripe.reindexProject', async () => {
       try {
         // Without indexing there is nothing to rebuild, so offer to turn it on first.
@@ -111,10 +111,7 @@ export function registerCommands(
           return;
         }
         logInfo('Re-index project requested.');
-        const result = await client.sendRequest(ReindexRequest);
-        void vscode.window.showInformationMessage(
-          `SilverStripe: indexed ${result.classCount} classes and ${result.templateCount} templates in ${result.durationMs} ms.`
-        );
+        await client.sendRequest(ReindexRequest);
       } catch (error) {
         logError('Re-index request failed.', error);
         void vscode.window.showErrorMessage(

@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Indexing progress is in the status bar**, followed by what was found for a few
+  seconds.  Re-index Project no longer shows a message when it is done.
 - The source code is documented throughout, for anyone who wants to contribute.
 
 ### Fixed

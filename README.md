@@ -309,7 +309,7 @@ To ignore one, put `// <%-- silverstripe-ignore next-line --%>` above it.
 | Command ID                    | Title                                              | Description                                                                 |
 | ----------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
 | `silverstripe.forceFormat`    | SilverStripe: Format as SilverStripe/HTML Template | One-shot format of the active `.html` file using the SilverStripe pipeline. |
-| `silverstripe.reindexProject` | SilverStripe: Re-index SilverStripe Project        | Rebuilds the index from scratch. Rarely needed, since it updates itself. |
+| `silverstripe.reindexProject` | SilverStripe: Re-index SilverStripe Project        | Rebuilds the index from scratch, with progress in the status bar. Rarely needed, since it updates itself. |
 | `silverstripe.extractInclude` | SilverStripe: Extract to Include                   | Moves the selection into a new include.                                     |
 | `silverstripe.surroundWith`   | SilverStripe: Surround With...                     | Lists the blocks that can go around the selection.                          |
 | `silverstripe.goToRelated`    | SilverStripe: Go to Template or PHP Class          | Goes from a template to its PHP, and back.                                  |

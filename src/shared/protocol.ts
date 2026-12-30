@@ -9,6 +9,7 @@
 import {
   RequestType,
   RequestType0,
+  NotificationType,
   NotificationType0,
   type Position,
   type Range,
@@ -59,6 +60,19 @@ export const ReindexRequest: RequestType0<ReindexResult, void> = new RequestType
   ReindexResult,
   void
 >('silverstripe/reindex');
+
+/* ── silverstripe/indexing ───────────────────────────────────────────────── */
+
+/** Where a full build of the index is.  `started` is always followed by one of the others. */
+export type IndexingStatus =
+  | { state: 'started' }
+  | { state: 'finished'; result: ReindexResult }
+  | { state: 'failed' };
+
+/** Sent when a full build starts and ends, but not for changes to a few files. */
+export const IndexingNotification: NotificationType<IndexingStatus> = new NotificationType<IndexingStatus>(
+  'silverstripe/indexing'
+);
 
 /* ── silverstripe/embeddedScript ─────────────────────────────────────────── */
 

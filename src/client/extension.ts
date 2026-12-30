@@ -26,7 +26,8 @@
  *      ({@link registerRelated}), and draw the Template Map
  *      ({@link registerTemplateMap}).
  *
- *   5. Show what is new after an update ({@link announceUpdate}).
+ *   5. Show what is new after an update ({@link announceUpdate}), and
+ *      indexing progress in the status bar ({@link registerIndexStatus}).
  *
  *   6. Catch top-level errors and report them to the output channel so
  *      the user has a single place to look when something misbehaves.
@@ -41,6 +42,7 @@ import type { LanguageClient } from 'vscode-languageclient/node';
 import { createLanguageClient } from './lspClient';
 import { registerCommands } from './commands';
 import { askToIndex } from './indexPrompt';
+import { registerIndexStatus } from './indexStatus';
 import { registerIncludes } from './includes';
 import { registerRelated } from './related';
 import { registerSurround } from './surround';
@@ -74,6 +76,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     // Everything that uses the client is registered before it starts.
     registerCommands(context, client);
+    registerIndexStatus(context, client);
     registerIncludes(context, client);
     registerRelated(context, client);
     registerSurround(context, client);

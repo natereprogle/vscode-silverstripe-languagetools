@@ -26,6 +26,7 @@ import { URI } from 'vscode-uri';
 import {
   ExtractIncludeRequest,
   ExtractOptionsRequest,
+  IndexingNotification,
   ReindexRequest,
   RelatedFilesRequest,
   TemplateMapRequest,
@@ -237,9 +238,13 @@ describe('LSP integration: project index', function () {
     await waitFor('the warning to clear', () => codes().length === 0);
   });
 
-  it('reports counts from the re-index command', async () => {
+  it('reports counts from the re-index command, and its progress', async () => {
+    const reported: unknown[] = [];
+    const listener = handle.connection.onNotification(IndexingNotification, (status) => void reported.push(status));
     const result = await handle.connection.sendRequest(ReindexRequest);
+    listener.dispose();
     assert.ok(result.classCount > 0 && result.templateCount > 0, JSON.stringify(result));
+    assert.deepStrictEqual(reported, [{ state: 'started' }, { state: 'finished', result }]);
   });
 });
 

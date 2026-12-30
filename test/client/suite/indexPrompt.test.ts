@@ -114,9 +114,9 @@ describe('indexing prompt', function () {
   it('is offered by the re-index command when indexing is off', async () => {
     answerWith('Enable');
     await vscode.commands.executeCommand('silverstripe.reindexProject');
-    // First the question, then the result.
+    // Only the question: the result goes to the status bar.
+    assert.strictEqual(messages.length, 1);
     assert.match(messages[0], /turned off/);
-    assert.match(messages[1], /indexed [1-9]\d* classes/);
     assert.ok((await found()) > 0);
   });
 });

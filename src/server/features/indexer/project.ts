@@ -13,6 +13,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import fastGlob from 'fast-glob';
 
+import type { IndexingStatus } from '../../../shared/protocol';
 import { logError, logInfo } from '../../logger';
 import type { IndexerSettings } from '../../settings';
 import { TemplateModel } from '../template/templateModel';
@@ -73,8 +74,13 @@ export class Project {
    * Create an empty project.  {@link configure} starts the first build.
    *
    * @param {() => void} onUpdate - Called after the indexes change.
+   * @param {(status: IndexingStatus) => void} onProgress - Called when a full build starts
+   *   and ends.
    */
-  constructor(private readonly onUpdate: () => void = () => undefined) {}
+  constructor(
+    private readonly onUpdate: () => void = () => undefined,
+    private readonly onProgress: (status: IndexingStatus) => void = () => undefined
+  ) {}
 
   /**
    * Whether PHP is indexed, and so whether a missing class means anything.
@@ -113,6 +119,8 @@ export class Project {
   rebuild(): Promise<IndexStats> {
     return this.enqueue(async () => {
       const startedAt = Date.now();
+      let hasFailed = false;
+      this.onProgress({ state: 'started' });
       // Build into new indexes, next to the ones in use.
       const php = new PhpIndex();
       const templates = new TemplateIndex();
@@ -128,6 +136,7 @@ export class Project {
         this.model = new TemplateModel(php, templates, this.folders);
         this.usages = new UsageIndex(this.model, templates);
       } catch (error) {
+        hasFailed = true;
         logError('Indexing failed.', error);
       }
       // Also after a failure, so that nothing waits forever for the first build.
@@ -138,6 +147,7 @@ export class Project {
         durationMs: Date.now() - startedAt,
       };
       logInfo('Project indexed.', { ...stats });
+      this.onProgress(hasFailed ? { state: 'failed' } : { state: 'finished', result: stats });
       this.onUpdate();
       return stats;
     });

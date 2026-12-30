@@ -138,6 +138,7 @@ src/
     embeddedScript.ts                  asks VS Code's JavaScript support inside <script>
     autoCloseBridge.ts                 `>` keystroke -> silverstripe/autoCloseTag
     indexPrompt.ts                     asks whether to index a project
+    indexStatus.ts                     indexing progress in the status bar
     trace.ts                           applies silverstripe.trace.server
     whatsNew.ts                        the What's New page, made from CHANGELOG.md
     changelog.ts                       reads it; explains how to illustrate a change (pure)
