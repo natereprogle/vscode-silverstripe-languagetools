@@ -114,14 +114,14 @@ describe('unclosedBlockRule.detectUnclosedBlocks()', () => {
     );
   });
 
-  it('ignores block tags inside HTML comments', () => {
+  it('treats block tags inside HTML comments as live, so a pair is balanced', () => {
     assert.deepStrictEqual(
       detectUnclosedBlocks('<!-- <% if $X %>commented<% end_if %> -->'),
       []
     );
   });
 
-  it('ignores block-tag-looking text inside <script> string literals', () => {
+  it('treats block tags inside <script> string literals as live, so they pair up', () => {
     // Both tags are live, but they pair up: the first closes line 1, the second is closed
     // at the end.
     const src = [

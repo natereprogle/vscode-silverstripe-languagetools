@@ -241,8 +241,8 @@ export function parsePhp(content: string, filePath: string): PhpClass[] {
       parent: m[2] ? names.resolve(m[2]) : null,
       mixins: [],
       filePath,
-      // Searching from 5 skips the keyword itself, the shortest being `class` and `trait`.
-      ...position(m.index + m[0].indexOf(m[1], 5)),
+      // Search after the keyword, whose letters may contain the name: `interface face`.
+      ...position(m.index + m[0].indexOf(m[1], m[0].search(/\s/))),
       members: [],
       templates: [],
       lentTemplates: [],

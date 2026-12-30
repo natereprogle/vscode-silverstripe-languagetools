@@ -20,6 +20,7 @@ docs/**
 **/*.map
 **/tsconfig*.json
 .gitignore
+.git-blame-ignore-revs
 .oxlintrc.json
 esbuild.js
 package-lock.json

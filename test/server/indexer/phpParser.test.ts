@@ -30,6 +30,11 @@ const read = (file: string) => {
 const one = (body: string): PhpMember => parsePhp(`<?php\nclass A {\n${body}\n}`, '/A.php')[0].members[0];
 
 describe('parsePhp()', () => {
+  it('finds the name of an interface, not the same letters in its keyword', () => {
+    const [found] = parsePhp('<?php\ninterface face {\n}', '/face.php');
+    assert.deepStrictEqual([found.fqcn, found.line, found.character], ['face', 1, 'interface '.length]);
+  });
+
   it('ignores code in comments and strings', () => {
     const classes = read('app/src/Page.php');
     assert.deepStrictEqual(classes.map((c) => c.fqcn), ['Page']);

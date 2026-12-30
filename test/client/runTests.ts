@@ -28,7 +28,15 @@ async function main(): Promise<void> {
       await runTests({
         extensionDevelopmentPath,
         extensionTestsPath,
-        launchArgs: [site, `--user-data-dir=${profile}`],
+        launchArgs: [
+          site,
+          `--user-data-dir=${profile}`,
+          // Chromium slows the timers of a hidden or covered window to about one a second.
+          // VS Code then looks for the matching tag too late for the tests that need it.
+          '--disable-background-timer-throttling',
+          '--disable-renderer-backgrounding',
+          '--disable-backgrounding-occluded-windows',
+        ],
       });
     } finally {
       fs.rmSync(profile, { recursive: true, force: true });
