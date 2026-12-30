@@ -10,14 +10,26 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
+  CodeLensRequest,
+  DefinitionRequest,
   DidChangeWatchedFilesNotification,
+  DocumentSymbolRequest,
   FileChangeType,
+  InlayHintRequest,
+  ReferencesRequest,
   SignatureHelpRequest,
+  WorkspaceSymbolRequest,
   type CompletionList,
 } from 'vscode-languageserver-protocol/node';
 import { URI } from 'vscode-uri';
 
-import { ReindexRequest } from '../../../src/shared/protocol';
+import {
+  ExtractIncludeRequest,
+  ExtractOptionsRequest,
+  ReindexRequest,
+  RelatedFilesRequest,
+  TemplateMapRequest,
+} from '../../../src/shared/protocol';
 import { CompletionRequest, openDocument, startServer, type LspHandle } from './lspClient';
 
 const FIXTURE = path.join(__dirname, '..', '..', '..', '..', 'test', 'fixtures', 'site');
@@ -109,6 +121,76 @@ describe('LSP integration: project index', function () {
     fs.rmSync(path.join(site, include));
     await notify(include, FileChangeType.Deleted);
     await waitFor('the warning to return', () => codes().length === 1);
+  });
+
+  it('answers hints, links, references, symbols, the map and extraction', async () => {
+    const { connection } = handle;
+    const uri = uriOf('app/templates/Page.ss');
+    const source = '<% loop $Related %><b>$Title</b><% end_loop %><% include PersonBox %>';
+    await openDocument(handle, uri, source);
+    const textDocument = { uri };
+    const all = { start: { line: 0, character: 0 }, end: { line: 0, character: source.length } };
+
+    const hints = await connection.sendRequest(InlayHintRequest.type, { textDocument, range: all });
+    assert.strictEqual(hints?.length, 1);
+    const [lens] = (await connection.sendRequest(CodeLensRequest.type, { textDocument }))!;
+    assert.strictEqual(lens.command?.title, 'Rendered by PageController, Page');
+    const references = await connection.sendRequest(ReferencesRequest.type, {
+      textDocument,
+      position: { line: 0, character: 10 },
+      context: { includeDeclaration: false },
+    });
+    assert.deepStrictEqual(references?.map((r) => r.uri), [uri]);
+    const outline = await connection.sendRequest(DocumentSymbolRequest.type, { textDocument });
+    assert.deepStrictEqual(outline?.map((s) => s.name), ['loop $Related', 'include PersonBox']);
+    const found = await connection.sendRequest(WorkspaceSymbolRequest.type, { query: 'personbox' });
+    assert.strictEqual(found?.length, 1);
+    const map = await connection.sendRequest(TemplateMapRequest);
+    assert.ok(map.templates.some((t) => t.name === 'PersonBox'));
+
+    const options = await connection.sendRequest(ExtractOptionsRequest, { textDocument });
+    assert.strictEqual(options?.ask, false);
+    const result = await connection.sendRequest(ExtractIncludeRequest, {
+      textDocument,
+      range: { start: { line: 0, character: 19 }, end: { line: 0, character: 32 } },
+      name: 'Bold',
+      directory: options!.directories[0].path,
+    });
+    assert.ok(result && 'edit' in result, JSON.stringify(result));
+    assert.strictEqual(result.uri, uriOf('app/templates/Includes/Bold.ss'));
+  });
+
+  it('answers for template names in PHP, and re-checks them', async () => {
+    const { connection } = handle;
+    const uri = uriOf('app/src/Fresh.php');
+    const line = "  function a() { return $this->renderWith('App/Fresh'); }";
+    await openDocument(handle, uri, `<?php\nclass Fresh {\n${line}\n}`, 'php');
+    const codes = (): unknown[] => (handle.diagnostics.get(uri) ?? []).map((d) => d.code);
+    await waitFor('the missing template warning', () => codes().includes('SS_W007'));
+
+    const textDocument = { uri };
+    const position = { line: 2, character: line.indexOf('Fresh') + 1 };
+    const list = (await connection.sendRequest(CompletionRequest.type, { textDocument, position })) as CompletionList;
+    assert.ok(list.items.some((i) => i.label === 'App/ProfileCard'));
+
+    fs.writeFileSync(path.join(site, 'app/templates/App/Fresh.ss'), 'hi');
+    await notify('app/templates/App/Fresh.ss', FileChangeType.Created);
+    await waitFor('the warning to clear', () => codes().length === 0);
+    const created = uriOf('app/templates/App/Fresh.ss');
+    const found = await connection.sendRequest(DefinitionRequest.type, { textDocument, position });
+    assert.deepStrictEqual((found as { uri: string }[]).map((l) => l.uri), [created]);
+    const related = await connection.sendRequest(RelatedFilesRequest, { textDocument, position });
+    assert.deepStrictEqual(related?.map((f) => f.uri), [created]);
+  });
+
+  it('follows language files', async () => {
+    const uri = uriOf('app/templates/Translated.ss');
+    const codes = (): unknown[] => (handle.diagnostics.get(uri) ?? []).map((d) => d.code);
+    await openDocument(handle, uri, '<%t Page.LATER %>');
+    await waitFor('the missing key warning', () => codes().includes('SS_W005'));
+    fs.writeFileSync(path.join(site, 'app/lang/en_NZ.yml'), 'en_NZ:\n  Page:\n    LATER: Later\n');
+    await notify('app/lang/en_NZ.yml', FileChangeType.Created);
+    await waitFor('the warning to clear', () => codes().length === 0);
   });
 
   it('reports counts from the re-index command', async () => {

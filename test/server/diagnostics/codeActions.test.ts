@@ -11,10 +11,11 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 
 import { buildCodeActions } from '../../../src/server/features/diagnostics/codeActions';
 import { runDiagnostics } from '../../../src/server/features/diagnostics/runDiagnostics';
-import { TemplateIndex } from '../../../src/server/features/indexer/templateIndex';
+import { Project } from '../../../src/server/features/indexer/project';
+import { DEFAULTS } from '../../../src/server/settings';
 
 const open = (source: string) => TextDocument.create('file:///t.ss', 'silverstripe', 1, source);
-const diagnose = (source: string): Diagnostic[] => runDiagnostics(open(source), new TemplateIndex());
+const diagnose = (source: string): Diagnostic[] => runDiagnostics(open(source), new Project());
 
 function actions(source: string, range?: Range, diagnostics = diagnose(source)) {
   const document = open(source);
@@ -24,7 +25,8 @@ function actions(source: string, range?: Range, diagnostics = diagnose(source)) 
       range: range ?? diagnostics[0].range,
       context: { diagnostics },
     },
-    document
+    document,
+    { project: new Project(), extractInclude: DEFAULTS.extractInclude }
   );
 }
 
@@ -139,6 +141,7 @@ describe('quick fixes', () => {
 
   it('ignores diagnostics from other extensions', () => {
     const other = { ...diagnose('<!-- a -->')[0], source: 'eslint' };
-    assert.deepStrictEqual(actions('<!-- a -->', other.range, [other]), []);
+    const fixes = actions('<!-- a -->', other.range, [other]).filter((a) => a.kind === 'quickfix');
+    assert.deepStrictEqual(fixes, []);
   });
 });

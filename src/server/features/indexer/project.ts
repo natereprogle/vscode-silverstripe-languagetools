@@ -18,6 +18,8 @@ import type { IndexerSettings } from '../../settings';
 import { TemplateModel } from '../template/templateModel';
 import { PhpIndex } from './phpIndex';
 import { TemplateIndex } from './templateIndex';
+import { TranslationIndex, isTranslationFile } from './translationIndex';
+import { UsageIndex } from './usageIndex';
 
 export interface FileChange {
   filePath: string;
@@ -33,6 +35,7 @@ export interface IndexStats {
 const ALWAYS_IGNORED = ['**/node_modules/**', '**/.git/**', '**/silverstripe-cache/**'];
 const TEMPLATE_GLOB = '**/templates/**/*.ss';
 const CONFIG_GLOB = '**/_config/**/*.{yml,yaml}';
+const LANG_GLOB = '**/lang/*.{yml,yaml}';
 const COMPOSER_MANIFEST = path.join('vendor', 'composer', 'installed.json');
 const READ_BATCH = 64;
 /** Past this many changes (a branch switch), starting over is cheaper. */
@@ -41,9 +44,12 @@ const REBUILD_THRESHOLD = 200;
 export class Project {
   php = new PhpIndex();
   templates = new TemplateIndex();
+  translations = new TranslationIndex();
   model = new TemplateModel(this.php, this.templates, []);
+  /** Where members and includes are used.  Replaced whenever an index changes. */
+  usages = new UsageIndex(this.model, this.templates);
 
-  private folders: string[] = [];
+  folders: readonly string[] = [];
   private settings: IndexerSettings | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private markReady!: () => void;
@@ -52,6 +58,11 @@ export class Project {
 
   /** @param onUpdate Called after the indexes change. */
   constructor(private readonly onUpdate: () => void = () => undefined) {}
+
+  /** Whether PHP is indexed, and so whether a missing class means anything. */
+  get knowsPhp(): boolean {
+    return this.phpEnabled && this.php.size > 0;
+  }
 
   /** Set what to index.  Rebuilds only when something actually changed. */
   async configure(folders: string[], settings: IndexerSettings): Promise<void> {
@@ -68,13 +79,16 @@ export class Project {
       const startedAt = Date.now();
       const php = new PhpIndex();
       const templates = new TemplateIndex();
+      const translations = new TranslationIndex();
       try {
         for (const folder of this.folders) {
-          await this.indexFolder(folder, php, templates);
+          await this.indexFolder(folder, { php, templates, translations });
         }
         this.php = php;
         this.templates = templates;
+        this.translations = translations;
         this.model = new TemplateModel(php, templates, this.folders);
+        this.usages = new UsageIndex(this.model, templates);
       } catch (error) {
         logError('Indexing failed.', error);
       }
@@ -107,6 +121,7 @@ export class Project {
         updated = (await this.applyChange(change)) || updated;
       }
       if (updated) {
+        this.usages = new UsageIndex(this.model, this.templates);
         this.onUpdate();
       }
     });
@@ -123,13 +138,16 @@ export class Project {
       const known = this.php.hasFile(filePath) || this.templates.get(filePath) !== undefined;
       this.php.removeFile(filePath);
       this.templates.delete(filePath);
+      this.translations.delete(filePath);
       return known || /\.ya?ml$/.test(filePath);
     }
     // Loaded-on-demand vendor files stay current too; other vendor files don't matter.
-    if (!this.php.hasFile(filePath) && !this.templates.get(filePath) && !(await this.covers(filePath))) {
+    const isKnown =
+      this.php.hasFile(filePath) || this.templates.get(filePath) || this.translations.has(filePath);
+    if (!isKnown && !(await this.covers(filePath))) {
       return false;
     }
-    await addFiles([filePath], this.php, this.templates);
+    await addFiles([filePath], this);
     return true;
   }
 
@@ -148,7 +166,7 @@ export class Project {
       if (includeFolders.length > 0) {
         return includeFolders.some((f) => relative.startsWith(`${trimSlashes(f)}/`));
       }
-    } else if (!/(?:^|\/)(?:templates\/.*\.ss|_config\/.*\.ya?ml)$/.test(relative)) {
+    } else if (!/(?:^|\/)(?:templates\/.*\.ss|_config\/.*\.ya?ml|lang\/[^/]*\.ya?ml)$/.test(relative)) {
       return false;
     }
     const matches = await fastGlob(fastGlob.escapePath(relative), {
@@ -170,8 +188,9 @@ export class Project {
     ];
   }
 
-  private async indexFolder(folder: string, php: PhpIndex, templates: TemplateIndex): Promise<void> {
-    const { includeFolders } = this.settings!;
+  private async indexFolder(folder: string, indexes: Indexes): Promise<void> {
+    const { php } = indexes;
+    const { includeFolders, locale } = this.settings!;
     const find = (patterns: string[], ignore: string[], cwd = folder): Promise<string[]> =>
       fastGlob(patterns, { cwd, ignore, absolute: true, followSymbolicLinks: false, suppressErrors: true });
 
@@ -180,7 +199,7 @@ export class Project {
       : includeFolders.length > 0
         ? await find(includeFolders.map((f) => `${trimSlashes(f)}/**/*.php`), [])
         : await find(['**/*.php'], this.ignorePatterns(true));
-    const others = await find([TEMPLATE_GLOB, CONFIG_GLOB], this.ignorePatterns(false));
+    const others = await find([TEMPLATE_GLOB, CONFIG_GLOB, LANG_GLOB], this.ignorePatterns(false));
 
     // The site may be the workspace folder itself or sit just below it.
     const manifests = await find(
@@ -193,15 +212,27 @@ export class Project {
       }
       for (const packageDir of await silverStripePackages(manifest)) {
         others.push(
-          ...(await find(['templates/**/*.ss', 'themes/*/templates/**/*.ss', '_config/**/*.{yml,yaml}'], [], packageDir))
+          ...(await find(
+            [
+              'templates/**/*.ss',
+              'themes/*/templates/**/*.ss',
+              '_config/**/*.{yml,yaml}',
+              // Packages ship around a hundred languages; one is enough here.
+              ...new Set(['lang/en.yml', `lang/${fastGlob.escapePath(locale)}.yml`]),
+            ],
+            [],
+            packageDir
+          ))
         );
       }
     }
-    await addFiles([...phpFiles, ...others].map((f) => path.normalize(f)), php, templates);
+    await addFiles([...phpFiles, ...others].map((f) => path.normalize(f)), indexes);
   }
 }
 
-async function addFiles(files: string[], php: PhpIndex, templates: TemplateIndex): Promise<void> {
+type Indexes = Pick<Project, 'php' | 'templates' | 'translations'>;
+
+async function addFiles(files: string[], { php, templates, translations }: Indexes): Promise<void> {
   for (let i = 0; i < files.length; i += READ_BATCH) {
     await Promise.all(
       files.slice(i, i + READ_BATCH).map(async (filePath) => {
@@ -215,6 +246,8 @@ async function addFiles(files: string[], php: PhpIndex, templates: TemplateIndex
           php.addFile(filePath, content);
         } else if (filePath.endsWith('.ss')) {
           templates.set(filePath, content);
+        } else if (isTranslationFile(filePath)) {
+          translations.set(filePath, content);
         } else {
           php.addConfigFile(filePath, content);
         }

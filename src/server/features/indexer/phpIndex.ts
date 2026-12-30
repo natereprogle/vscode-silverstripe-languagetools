@@ -24,6 +24,9 @@ export class PhpIndex {
   /** Lookups that already failed, and flattened members.  Reset on change. */
   private readonly missing = new Set<string>();
   private readonly memberCache = new Map<string, PhpMember[]>();
+  private readonly fullyKnown = new Map<string, boolean>();
+  private provided: Set<string> | null = null;
+  private mentioned: Set<string> | null = null;
 
   get size(): number {
     return this.classes.size;
@@ -146,24 +149,72 @@ export class PhpIndex {
     const key = fqcn.toLowerCase();
     let members = this.memberCache.get(key);
     if (!members) {
-      members = [];
-      const seen = new Set<PhpClass>();
-      const visit = (name: string): void => {
-        for (const cls of this.ancestry(name)) {
-          if (seen.has(cls)) {
-            continue;
-          }
-          seen.add(cls);
-          members!.push(...cls.members);
-          for (const mixin of [...cls.mixins, ...this.extensionsFor(cls.fqcn)]) {
-            visit(mixin.split('.')[0]);
-          }
-        }
-      };
-      visit(fqcn);
+      members = this.composition(fqcn).classes.flatMap((c) => c.members);
       this.memberCache.set(key, members);
     }
     return members;
+  }
+
+  /**
+   * Whether {@link members} is everything a template can read, so that a name
+   * missing from it is a mistake.  False when a parent, trait or extension is
+   * not indexed, or when any of them answers names at runtime.
+   */
+  isFullyKnown(fqcn: string): boolean {
+    const key = fqcn.toLowerCase();
+    let known = this.fullyKnown.get(key);
+    if (known === undefined) {
+      const { classes, complete } = this.composition(fqcn);
+      // The framework's own `__get` only reads members that are indexed.
+      known = complete && !classes.some((c) => c.isDynamic && !isFramework(c));
+      this.fullyKnown.set(key, known);
+    }
+    return known;
+  }
+
+  /** Indexed classes that extend `fqcn`, directly or not. */
+  descendants(fqcn: string): PhpClass[] {
+    const wanted = fqcn.toLowerCase();
+    return [...this.classes.values()].filter(
+      (c) => c.parent && this.ancestry(c.fqcn).some((a) => a !== c && a.fqcn.toLowerCase() === wanted)
+    );
+  }
+
+  /** Whether any project code gives a template something called `name`. */
+  mayProvide(name: string): boolean {
+    this.provided ??= new Set(
+      [...this.classes.values()].filter((c) => !isFramework(c)).flatMap((c) => c.providedNames.map(lower))
+    );
+    return this.provided.has(lower(name));
+  }
+
+  /** Whether a string in the project's PHP names this template. */
+  mentionsTemplate(name: string): boolean {
+    const last = (s: string): string => lower(s.slice(Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')) + 1));
+    this.mentioned ??= new Set([...this.classes.values()].flatMap((c) => c.literals.map(last)));
+    return this.mentioned.has(last(name));
+  }
+
+  /** A class with its ancestors, traits and extensions, most specific first. */
+  private composition(fqcn: string): { classes: PhpClass[]; complete: boolean } {
+    const seen = new Set<PhpClass>();
+    let complete = true;
+    const visit = (name: string): void => {
+      const chain = this.ancestry(name);
+      const last = chain[chain.length - 1];
+      complete &&= last !== undefined && (last.parent === null || chain.some((c) => c.fqcn === last.parent));
+      for (const cls of chain) {
+        if (seen.has(cls)) {
+          continue;
+        }
+        seen.add(cls);
+        for (const mixin of [...cls.mixins, ...this.extensionsFor(cls.fqcn)]) {
+          visit(mixin.split('.')[0]);
+        }
+      }
+    };
+    visit(fqcn);
+    return { classes: [...seen], complete };
   }
 
   /** Members with a matching name on any project class. */
@@ -186,7 +237,16 @@ export class PhpIndex {
   private resetCaches(): void {
     this.missing.clear();
     this.memberCache.clear();
+    this.fullyKnown.clear();
+    this.provided = null;
+    this.mentioned = null;
   }
+}
+
+const lower = (s: string): string => s.toLowerCase();
+
+function isFramework({ fqcn }: PhpClass): boolean {
+  return fqcn.startsWith('SilverStripe\\');
 }
 
 /**

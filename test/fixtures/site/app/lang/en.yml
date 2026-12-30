@@ -1,0 +1,6 @@
+en:
+  Page:
+    GREETING: 'Hello {name}'
+    POSTS:
+      one: 'One post'
+      other: '{count} posts'

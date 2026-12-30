@@ -13,7 +13,7 @@ import { Project } from '../../../src/server/features/indexer/project';
 import type { IndexerSettings } from '../../../src/server/settings';
 
 const FIXTURE = path.join(__dirname, '..', '..', '..', '..', 'test', 'fixtures', 'site');
-const SETTINGS: IndexerSettings = { enabled: true, includeVendor: false, exclude: [], includeFolders: [] };
+const SETTINGS: IndexerSettings = { enabled: true, includeVendor: false, exclude: [], includeFolders: [], locale: 'en' };
 
 describe('Project', () => {
   let site: string;

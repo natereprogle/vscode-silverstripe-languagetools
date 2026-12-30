@@ -7,12 +7,15 @@
 
 import { DiagnosticSeverity, type Diagnostic } from 'vscode-languageserver/node';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
+import { URI } from 'vscode-uri';
 
+import { SILVERSTRIPE_LANGUAGE_ID } from '../../../shared/constants';
 import { logError } from '../../logger';
 import type { DiagnosticLevels } from '../../settings';
-import type { TemplateIndex } from '../indexer/templateIndex';
+import { scopedLookups, type ScopedLookup } from '../template/scopedLookups';
 import { DIAGNOSTIC_RULES } from './rules';
 import { buildIgnoreMapForDocument } from './rules/ignoreDirectives';
+import type { RuleProject } from './rules/types';
 
 const SEVERITIES = {
   error: DiagnosticSeverity.Error,
@@ -23,20 +26,23 @@ const SEVERITIES = {
 
 export function runDiagnostics(
   document: TextDocument,
-  templates: TemplateIndex,
+  project: RuleProject,
   levels: DiagnosticLevels = {}
 ): Diagnostic[] {
   const source = document.getText();
   const ignoreMap = buildIgnoreMapForDocument(source, document);
+  let known: ScopedLookup[] | undefined;
+  const lookups = (): ScopedLookup[] =>
+    (known ??= scopedLookups(source, URI.parse(document.uri).fsPath, project.model));
   const out: Diagnostic[] = [];
   for (const rule of DIAGNOSTIC_RULES) {
     const level = levels[rule.setting] ?? rule.defaultLevel;
-    if (level === 'off') {
+    if (level === 'off' || (rule.language ?? SILVERSTRIPE_LANGUAGE_ID) !== document.languageId) {
       continue;
     }
     const found: Diagnostic[] = [];
     try {
-      rule.collect({ source, document, ignoreMap, out: found, templates });
+      rule.collect({ source, document, ignoreMap, out: found, project, lookups });
       out.push(...found.map((d) => ({ ...d, severity: SEVERITIES[level] })));
     } catch (error) {
       logError('Diagnostic rule threw.', error, { ruleCode: rule.code, uri: document.uri });

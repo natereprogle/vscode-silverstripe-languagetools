@@ -29,6 +29,8 @@ export interface SilverStripeTagDefinition {
    * the completion list.
    */
   sortText: string;
+  /** SilverStripe needs it directly after `<%`. */
+  noSpace?: boolean;
 }
 
 export const SILVERSTRIPE_TAG_DEFINITIONS: readonly SilverStripeTagDefinition[] = [
@@ -101,6 +103,38 @@ export const SILVERSTRIPE_TAG_DEFINITIONS: readonly SilverStripeTagDefinition[] 
     documentation: 'Require a JavaScript asset for the current response.',
     snippet: 'require javascript(${1:"app/client/dist/app.js"}) %>',
     sortText: '08-require-javascript',
+  },
+  {
+    keyword: 'require themedCSS',
+    detail: 'SilverStripe require directive',
+    documentation:
+      'Require a stylesheet from the active theme by name, without its folder or `.css`.',
+    snippet: 'require themedCSS(${1:"site"}) %>',
+    sortText: '08-require-themed-css',
+  },
+  {
+    keyword: 'require themedJavascript',
+    detail: 'SilverStripe require directive',
+    documentation:
+      'Require a script from the active theme by name, without its folder or `.js`.',
+    snippet: 'require themedJavascript(${1:"site"}) %>',
+    sortText: '08-require-themed-javascript',
+  },
+  {
+    keyword: 't',
+    detail: 'SilverStripe translation',
+    documentation:
+      'Print a translated string from `lang/*.yml`, or the default text when there is none. Values fill `{placeholders}` in the text: `<%t App\\Page.HELLO "Hello {name}" name=$Name %>`. There is no space between `<%` and `t`.',
+    snippet: 't ${1:Page.KEY} "${2:Default text}" %>',
+    sortText: '08-t',
+    noSpace: true,
+  },
+  {
+    keyword: 'base_tag',
+    detail: 'SilverStripe base tag',
+    documentation: 'Print the `<base>` tag that makes relative links work. Goes in `<head>`.',
+    snippet: 'base_tag %>',
+    sortText: '08-u-base-tag',
   },
   {
     keyword: 'else',

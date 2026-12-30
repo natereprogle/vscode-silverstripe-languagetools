@@ -4,6 +4,7 @@
  * Register the VS Code command palette entries that delegate to the LSP:
  *   - `silverstripe.forceFormat`     → format active document as SS template
  *   - `silverstripe.reindexProject`  → ask the server to rebuild the PHP index
+ * Also `registerCommand`, which the other files register theirs with.
  */
 
 import * as vscode from 'vscode';
@@ -12,6 +13,24 @@ import type { LanguageClient } from 'vscode-languageclient/node';
 import { isIndexingEnabled, offerToEnable } from './indexPrompt';
 import { logError, logInfo } from './logger';
 import { ReindexRequest } from '../shared/protocol';
+
+/** Register a command that reports its own failures. */
+export function registerCommand<A extends unknown[]>(
+  context: vscode.ExtensionContext,
+  command: string,
+  run: (...args: A) => Promise<unknown>
+): void {
+  context.subscriptions.push(
+    vscode.commands.registerCommand(command, async (...args: A) => {
+      try {
+        await run(...args);
+      } catch (error) {
+        logError(`${command} failed.`, error);
+        void vscode.window.showErrorMessage(`SilverStripe: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    })
+  );
+}
 
 export function registerCommands(
   context: vscode.ExtensionContext,

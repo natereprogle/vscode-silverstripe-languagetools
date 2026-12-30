@@ -2,7 +2,7 @@
   "name": "silverstripe-language-tools",
   "displayName": "SilverStripe Language Tools",
   "description": "Support for SilverStripe template files without sacrificing native HTML syntax features.",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "license": "MIT",
   "publisher": "natereprogle",
   "repository": {
@@ -165,6 +165,131 @@
           "default": true,
           "markdownDescription": "Change an HTML closing tag along with its opening tag, and the other way around. Needs VS Code's `#editor.linkedEditing#`, which this extension turns on for SilverStripe templates."
         },
+        "silverstripe.extractInclude.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Offer **Extract to include** when markup is selected in a template. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.extractInclude.directories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "default": [
+            "${templateRoot}/${namespace}/Includes"
+          ],
+          "markdownDescription": "Folders for new includes, used by **Extract to include** and by the quick fix that creates a missing one. Relative paths start at the workspace folder. Available placeholders:\n\n- `${templateRoot}`: the `templates` folder the current template is in\n- `${namespace}`: the folders between `templates` and the current template, such as `App/Model`\n- `${currentDir}`: the folder of the current template\n- `${workspaceFolder}`: the workspace folder\n\nSilverStripe only finds includes below a `templates` folder. Example: `[\"themes/main/templates/Includes\", \"${templateRoot}/Components\"]`. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.extractInclude.askForDirectory": {
+          "type": "string",
+          "enum": [
+            "whenSeveral",
+            "always",
+            "never"
+          ],
+          "default": "whenSeveral",
+          "markdownEnumDescriptions": [
+            "Ask when more than one folder is configured.",
+            "Always ask, and also offer every folder in the project that already holds includes.",
+            "Use the first configured folder."
+          ],
+          "markdownDescription": "When **Extract to include** asks which folder to use. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.extractInclude.naming": {
+          "type": "string",
+          "enum": [
+            "asTyped",
+            "PascalCase",
+            "camelCase",
+            "snake_case"
+          ],
+          "default": "asTyped",
+          "markdownEnumDescriptions": [
+            "Use the name exactly as typed.",
+            "`person card` becomes `PersonCard`.",
+            "`person card` becomes `personCard`.",
+            "`person card` becomes `person_card`."
+          ],
+          "markdownDescription": "How the name you type is written. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.extractInclude.namePattern": {
+          "type": "string",
+          "default": "${name}",
+          "markdownDescription": "Text to put around the name. Must contain `${name}`. Example: `${name}Partial`. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.extractInclude.nameSeparator": {
+          "type": "string",
+          "enum": [
+            "/",
+            "\\"
+          ],
+          "default": "/",
+          "markdownDescription": "What separates folders in the `<% include %>` tag: `App/Card` or `App\\Card`. SilverStripe accepts both. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.extractInclude.passArguments": {
+          "type": "string",
+          "enum": [
+            "needed",
+            "all"
+          ],
+          "default": "needed",
+          "markdownEnumDescriptions": [
+            "Pass only what the include can't read itself: `$Up`, `$Top`, and arguments given to the current template.",
+            "Pass every variable the include uses, so that it does not depend on where it is included."
+          ],
+          "markdownDescription": "Which variables **Extract to include** passes as arguments. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.extractInclude.documentArguments": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "List the arguments of a new include in a comment at its top, with `@var` and their types. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.extractInclude.header": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Text to put at the top of every new include, such as a comment. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.extractInclude.openAfter": {
+          "type": "string",
+          "enum": [
+            "beside",
+            "active",
+            "no"
+          ],
+          "default": "beside",
+          "markdownEnumDescriptions": [
+            "Open it next to the current template.",
+            "Open it in place of the current template.",
+            "Leave it closed."
+          ],
+          "markdownDescription": "Whether to open a new include. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.inlayHints.loops": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the type of the item after the variable in `<% loop %>` and `<% with %>`. Needs `#editor.inlayHints.enabled#`."
+        },
+        "silverstripe.inlayHints.conditions": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show types after variables in `<% if %>` and `<% else_if %>`. Needs `#editor.inlayHints.enabled#`."
+        },
+        "silverstripe.inlayHints.variables": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show types after variables that are printed, such as `$Title`. Needs `#editor.inlayHints.enabled#`."
+        },
+        "silverstripe.codeLens.templates": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show links above a template to the classes that render it and the templates that include it. Needs `#editor.codeLens#`."
+        },
+        "silverstripe.codeLens.php": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show links above PHP classes and members to the templates that use them. Needs `#editor.codeLens#`."
+        },
         "silverstripe.diagnostics.unclosedBlocks": {
           "type": "string",
           "enum": [
@@ -225,6 +350,66 @@
           "default": "hint",
           "markdownDescription": "HTML comments that could be template comments, which visitors can't see (`SS_H001`). `ssconfig.json` takes precedence."
         },
+        "silverstripe.diagnostics.riskyOutput": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "Text fields printed without the right escaping: `$Title.RAW`, or `$Title` in a `<script>` without `.JS` (`SS_W004`). `ssconfig.json` takes precedence."
+        },
+        "silverstripe.diagnostics.missingTranslations": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "`<%t Some.KEY %>` with no default text and no entry in a language file (`SS_W005`). `ssconfig.json` takes precedence."
+        },
+        "silverstripe.diagnostics.unusedArguments": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "`<% include Card Titel=$Title %>` when `Card` never reads `$Titel` (`SS_W006`). `ssconfig.json` takes precedence."
+        },
+        "silverstripe.diagnostics.missingTemplates": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "warning",
+          "markdownDescription": "PHP that renders a template which does not exist, such as `renderWith('App/Crad')` (`SS_W007`). Names built at runtime are not checked. `ssconfig.json` takes precedence."
+        },
+        "silverstripe.diagnostics.unknownVariables": {
+          "type": "string",
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "default": "hint",
+          "markdownDescription": "Variables the template's class does not have, such as a misspelled name (`SS_H002`). Only reported when the class is known and nothing adds names at runtime, such as `__get` or `customise()`. `ssconfig.json` takes precedence."
+        },
         "silverstripe.index.enabled": {
           "type": [
             "boolean",
@@ -258,6 +443,18 @@
           "default": [],
           "markdownDescription": "If non-empty, **only** these workspace-relative folders are indexed. Applies to PHP only. By default the whole workspace is indexed. Example: `[\"app\", \"custom/src\"]`."
         },
+        "silverstripe.index.locale": {
+          "type": "string",
+          "default": "en",
+          "pattern": "^[\\w-]+$",
+          "markdownDescription": "Language to show for `<%t %>` translations, as its file is named: `en`, `de` or `en_GB`. Installed packages only have this language and English indexed."
+        },
+        "silverstripe.whatsNew.showAfterUpdates": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Open the **What's New** page after an update that adds something."
+        },
         "silverstripe.trace.server": {
           "type": "string",
           "enum": [
@@ -280,6 +477,43 @@
         "command": "silverstripe.reindexProject",
         "title": "Re-index SilverStripe Project",
         "category": "SilverStripe"
+      },
+      {
+        "command": "silverstripe.extractInclude",
+        "title": "Extract to Include",
+        "category": "SilverStripe",
+        "enablement": "editorLangId == silverstripe"
+      },
+      {
+        "command": "silverstripe.surroundWith",
+        "title": "Surround With...",
+        "category": "SilverStripe",
+        "enablement": "editorLangId == silverstripe"
+      },
+      {
+        "command": "silverstripe.goToRelated",
+        "title": "Go to Template or PHP Class",
+        "category": "SilverStripe",
+        "enablement": "editorLangId == silverstripe || editorLangId == php"
+      },
+      {
+        "command": "silverstripe.refreshTemplateMap",
+        "title": "Refresh Template Map",
+        "category": "SilverStripe",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "silverstripe.whatsNew",
+        "title": "What's New",
+        "category": "SilverStripe"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "silverstripe.goToRelated",
+        "key": "alt+o",
+        "mac": "ctrl+alt+o",
+        "when": "editorTextFocus && silverstripe.active && (editorLangId == silverstripe || editorLangId == php)"
       }
     ],
     "jsonValidation": [
@@ -295,6 +529,32 @@
       "[silverstripe]": {
         "editor.linkedEditing": true
       }
+    },
+    "views": {
+      "explorer": [
+        {
+          "id": "silverstripe.templateMap",
+          "name": "SilverStripe Templates",
+          "icon": "icons/silverstripe-file.svg",
+          "when": "silverstripe.active",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "silverstripe.templateMap",
+        "contents": "No SilverStripe templates were found in this workspace.\n[Re-index Project](command:silverstripe.reindexProject)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "silverstripe.refreshTemplateMap",
+          "when": "view == silverstripe.templateMap",
+          "group": "navigation"
+        }
+      ]
     }
   },
   "scripts": {

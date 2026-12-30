@@ -13,6 +13,7 @@
 import * as vscode from 'vscode';
 import type { LanguageClient, Middleware } from 'vscode-languageclient/node';
 
+import { SILVERSTRIPE_LANGUAGE_ID } from '../shared/constants';
 import { AutoCloseTagRequest } from '../shared/protocol';
 import { logError } from './logger';
 
@@ -35,7 +36,9 @@ export function createAutoCloseMiddleware(getClient: () => LanguageClient): Pick
 function typedBracket({ document, contentChanges }: vscode.TextDocumentChangeEvent): vscode.Position | null {
   const [change] = contentChanges;
   const editor = vscode.window.activeTextEditor;
-  return contentChanges.length === 1 &&
+  // PHP changes come through here too, and `DataList<Page>` is not a tag.
+  return document.languageId === SILVERSTRIPE_LANGUAGE_ID &&
+    contentChanges.length === 1 &&
     change.text === '>' &&
     change.rangeLength === 0 &&
     editor?.document === document &&

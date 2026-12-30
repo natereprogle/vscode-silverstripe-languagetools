@@ -47,7 +47,8 @@ repository.  Internalise them before any change.
 
 4. **Adding a new diagnostic = touching one registry file.**  Append
    to `src/server/features/diagnostics/rules/index.ts`, and list its
-   setting in `package.json` and `schemas/ssconfig.schema.json`.  The runner in
+   setting in `package.json` and `schemas/ssconfig.schema.json`.  A rule checks
+   templates unless it sets `language: 'php'`.  The runner in
    `runDiagnostics.ts` picks it up automatically.  If you find yourself
    editing `runDiagnostics.ts` or `codeActions.ts` to add a rule, stop —
    you're doing it wrong.
@@ -70,7 +71,7 @@ repository.  Internalise them before any change.
    `define(["require", "exports", "./relative/path"], …)` cannot be
    followed by esbuild and was the original reason for the previous
    `external: [...]` list, which is now empty.  `.vscodeignore`
-   excludes `node_modules/`.  The published `.vsix` is ~500 KB.
+   excludes `node_modules/`.  The published `.vsix` is ~1.3 MB, over half of it pictures.
    If you add a new runtime dependency, **try to bundle it first**.
    Only externalise if `esbuild` truly can't follow the import graph;
    in that case add the package to both `esbuild.js`'s `external`
@@ -130,10 +131,16 @@ src/
     extension.ts                       activate(): boots LSP, wires commands
     lspClient.ts                       client configuration and file watchers
     commands.ts                        forceFormat, reindexProject
+    includes.ts                        prompts for Extract to include; shows references
+    surround.ts                        inserts the blocks of Surround with
+    related.ts                         Go to Template or PHP Class
+    templateMap.ts                     the Template Map view
     embeddedScript.ts                  asks VS Code's JavaScript support inside <script>
     autoCloseBridge.ts                 `>` keystroke -> silverstripe/autoCloseTag
     indexPrompt.ts                     asks whether to index a project
     trace.ts                           applies silverstripe.trace.server
+    whatsNew.ts                        the What's New page: highlights and CHANGELOG.md
+    highlights.ts                      its pictures and text; rewrite for each minor version
     logger.ts                          shared "SilverStripe Language Tools" channel
   server/                              Language Server
     server.ts                          capabilities and every request handler
@@ -152,11 +159,18 @@ src/
         phpParser.ts                   one PHP file -> classes and members (pure)
         phpIndex.ts                    all classes; loads vendor classes lazily
         templateIndex.ts               all templates and who includes whom
+        translationIndex.ts            strings in lang/*.yml
+        usageIndex.ts                  where templates use each PHP member
       template/
         templateModel.ts               which class and scope applies at an offset
         lookup.ts                      parses $Foo.Bar(1).Baz
-        {annotations,builtins}.ts
+        bareNames.ts                   variables written without a `$`
+        scopedLookups.ts               every variable with the scopes it is read in
+        {annotations,builtins,includeArguments,memberNames,translate}.ts
       silverstripe/{keywords,completion,hover,definition,signatureHelp}.ts
+      silverstripe/{phpTemplates,relatedFiles}.ts   template names in PHP; there and back
+      silverstripe/{inlayHints,codeLens,references,symbols,templateMap}.ts
+      refactor/                        Extract to include, create a missing include, Surround with
       embedded/{modeService,linkedTags,htmlMode,cssMode,jsMode}.ts
       folding/folding.ts               what can be collapsed
       autoClose/decideAutoClose.ts     insert what closer, if any
@@ -250,7 +264,8 @@ require failure shows the unresolved path.
 Three places must be in sync:
 
 1. The feature in `src/server/features/`.
-2. The `connection.on<X>(...)` handler in `src/server/server.ts`.
+2. The `connection.on<X>(...)` handler in `src/server/server.ts`.  Wrap it in
+   `withTemplate`, or `withDocument` if it also answers for PHP files.
 3. The capability flag in the `onInitialize` response in the same file — VS Code only sends requests for
    capabilities the server advertised.
 
@@ -265,6 +280,18 @@ when you need them rather than keeping a copy.
 Diagnostics run when a document opens or changes, and again for every open
 document when the index changes.  If nothing appears, check that the document's
 `languageId` is `silverstripe`.
+
+### "What can an include see?"
+
+The current item, and loop variables such as `$Pos`.  Not `$Up`, `$Top`, or the
+arguments given to the template around it (`SSViewer_DataPresenter` starts each
+include with only its own).  `TemplateModel.inferScope` and `extractInclude.ts`
+both depend on this.
+
+### "My rule reports things that are fine"
+
+A rule that says something is *missing* must first know everything it could come
+from.  Check `Scope.partial` and `PhpIndex.isFullyKnown`, and stay quiet if in doubt.
 
 ### "The PHP indexer doesn't find my files"
 
@@ -333,12 +360,12 @@ When working on this codebase, follow this order:
 - Don't move the bug-fix sites (`unclosedBlockRule.ts` and
   `ssFormatter.ts`).  Their locations are referenced from the regression tests.
 - Don't change the diagnostic codes (`SS_E001`, `SS_W001`, `SS_W002`,
-  `SS_W003`, `SS_H001`).  External tooling and the user's existing
+  `SS_W003`, `SS_W004`, `SS_W005`, `SS_W006`, `SS_W007`, `SS_H001`, `SS_H002`).  External tooling and the user's existing
   `silverstripe-ignore` directives reference them by name.
 - Don't *remove* `node_modules/` from `.vscodeignore` unless you also
   externalise a runtime dependency from `esbuild.js`.  As of v2 the
   server bundles every runtime dep into `dist/server/server.js`, so
-  the `.vsix` is ~500 KB; shipping `node_modules` again would re-add
+  the `.vsix` is ~1.3 MB; shipping `node_modules` again would re-add
   ~10 MB of pre-bundled JavaScript for no benefit.
 
 ---

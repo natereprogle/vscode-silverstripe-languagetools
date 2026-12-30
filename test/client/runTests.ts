@@ -14,9 +14,16 @@ async function main(): Promise<void> {
     // A copy, because the tests change the workspace settings.
     const site = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-client-'));
     fs.cpSync(path.join(extensionDevelopmentPath, 'test', 'fixtures', 'site'), site, { recursive: true });
+    // The default is below this folder, where a long path breaks VS Code's socket.
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-vs-'));
     try {
-      await runTests({ extensionDevelopmentPath, extensionTestsPath, launchArgs: [site] });
+      await runTests({
+        extensionDevelopmentPath,
+        extensionTestsPath,
+        launchArgs: [site, `--user-data-dir=${profile}`],
+      });
     } finally {
+      fs.rmSync(profile, { recursive: true, force: true });
       fs.rmSync(site, { recursive: true, force: true });
     }
   } catch (err) {

@@ -31,12 +31,22 @@
  *   • {@link missingDollarRule}    — SS_W001, missing `$` prefix.
  *   • {@link unresolvedIncludeRule}— SS_W002, unresolved `<% include … %>`.
  *   • {@link backslashRule}        — SS_W003, backslash that will be removed.
+ *   • {@link riskyOutputRule}      — SS_W004, text printed without the right escaping.
+ *   • {@link missingTranslationRule} — SS_W005, translation key with nothing to show.
+ *   • {@link unusedArgumentRule} — SS_W006, include argument that is never read.
+ *   • {@link missingTemplateRule} — SS_W007, PHP renders a template that isn't there.
  *   • {@link htmlCommentRule}      — SS_H001, HTML comment hint.
+ *   • {@link unknownVariableRule}  — SS_H002, name the class does not have.
  */
 
 import { backslashRule } from './backslashRule';
 import { missingDollarRule } from './missingDollarRule';
+import { missingTemplateRule } from './missingTemplateRule';
+import { missingTranslationRule } from './missingTranslationRule';
+import { riskyOutputRule } from './riskyOutputRule';
 import { unclosedBlockRule } from './unclosedBlockRule';
+import { unknownVariableRule } from './unknownVariableRule';
+import { unusedArgumentRule } from './unusedArgumentRule';
 import { unresolvedIncludeRule } from './unresolvedIncludeRule';
 import { htmlCommentRule } from './htmlCommentRule';
 import type { DiagnosticRule } from './types';
@@ -46,5 +56,10 @@ export const DIAGNOSTIC_RULES: ReadonlyArray<DiagnosticRule> = [
   missingDollarRule,
   unresolvedIncludeRule,
   backslashRule,
+  riskyOutputRule,
+  missingTranslationRule,
+  unusedArgumentRule,
+  missingTemplateRule,
   htmlCommentRule,
+  unknownVariableRule,
 ];

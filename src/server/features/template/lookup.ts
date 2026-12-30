@@ -6,8 +6,11 @@
  */
 
 import { getLanguageModeAtOffset } from '../../util/embeddedRegions';
-import { matchBlocks, scanTags } from '../../util/ssTags';
+import { matchBlocks, scanTags, type SsTag } from '../../util/ssTags';
+import { bareNames } from './bareNames';
 import { GLOBAL_VARIABLES, LOOP_VARIABLES, SCOPE_VARIABLES } from './builtins';
+
+const QUOTED_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
 
 export interface Segment {
   name: string;
@@ -59,6 +62,46 @@ export function findLookups(text: string): { start: number; end: number }[] {
   return found;
 }
 
+export interface PlacedLookup extends Lookup {
+  /** The `<% %>` tag it is in, or null when it prints a value. */
+  tag: SsTag | null;
+  /** Written without its `$`, as in `<% if Foo %>`. */
+  isBare: boolean;
+}
+
+/**
+ * Every variable SilverStripe evaluates, in order, including those used as
+ * arguments and those in a tag without their `$`.  Comments and quoted strings are skipped.
+ */
+export function allLookups(source: string, tags = scanTags(source)): PlacedLookup[] {
+  const blank = (s: string): string => ' '.repeat(s.length);
+  const masked = source
+    .replace(/<%--[\s\S]*?(?:--%>|$)/g, blank)
+    .replace(/<%[\s\S]*?%>/g, (tag) => tag.replace(QUOTED_RE, blank));
+  const found: PlacedLookup[] = [];
+  const strings: { start: number; end: number }[] = [];
+  let next = 0;
+  for (const m of masked.matchAll(/(?<!\\)\$(?=[A-Za-z_])/g)) {
+    if (strings.some((s) => m.index > s.start && m.index < s.end)) {
+      continue;
+    }
+    const lookup = parseLookup(source, m.index + 1);
+    for (const s of source.slice(lookup.start, lookup.end).matchAll(QUOTED_RE)) {
+      strings.push({ start: lookup.start + s.index, end: lookup.start + s.index + s[0].length });
+    }
+    while (next < tags.length && tags[next].end <= m.index) {
+      next += 1;
+    }
+    found.push({ ...lookup, tag: tags[next]?.start < m.index ? tags[next] : null, isBare: false });
+  }
+  for (const tag of tags) {
+    for (const { offset } of bareNames(tag)) {
+      found.push({ ...parseLookup(source, offset), tag, isBare: true });
+    }
+  }
+  return found.sort((a, b) => a.start - b.start);
+}
+
 /** Fill lookups with `fill`, keeping every offset. */
 export function replaceLookups(text: string, fill: string, bracedOnly = false): string {
   let out = '';
@@ -84,11 +127,10 @@ export function lookupAt(source: string, offset: number): Lookup | null {
     }
   }
   const tag = scanTags(source).find((t) => offset > t.start && offset < t.end);
-  if (tag && /^(?:if|else_if|loop|with|cached|uncached|cacheblock)$/.test(tag.keyword)) {
-    const bare = /^\s+(?:not\s+)?(?=[A-Za-z_])/.exec(tag.args);
-    if (bare) {
-      const lookup = parseLookup(source, tag.argsStart + bare[0].length);
-      return offset >= lookup.start && offset <= lookup.end ? lookup : null;
+  for (const { offset: start } of tag ? bareNames(tag) : []) {
+    const lookup = parseLookup(source, start);
+    if (offset >= lookup.start && offset <= lookup.end) {
+      return lookup;
     }
   }
   return null;

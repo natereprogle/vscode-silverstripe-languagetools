@@ -20,17 +20,28 @@ const declared = Object.entries<Schema>(readJson('package.json').contributes.con
   ([name, schema]) => ({ name, path: name.split('.').slice(1) as [string, string], schema })
 );
 
+const CLIENT_ONLY = ['trace', 'whatsNew'];
+
 /** A valid value that is not the default. */
 function otherValue({ type, enum: values, default: current }: Schema): unknown {
   if (values) {
     return values.find((v) => v !== current);
   }
   const kind = Array.isArray(type) ? type[0] : type;
-  return kind === 'boolean' ? !current : kind === 'number' ? 7 : ['other'];
+  switch (kind) {
+    case 'boolean':
+      return !current;
+    case 'number':
+      return 7;
+    case 'string':
+      return `${current as string}_other`;
+    default:
+      return ['other'];
+  }
 }
 
 /** Sections a project can set.  The rest are up to each person. */
-const SHARED = ['diagnostics', 'format'];
+const SHARED = ['diagnostics', 'format', 'extractInclude'];
 
 describe('settings', () => {
   let site: string;
@@ -76,7 +87,7 @@ describe('settings', () => {
           name
         );
       }
-      if (section !== 'diagnostics' && section !== 'trace') {
+      if (section !== 'diagnostics' && !CLIENT_ONLY.includes(section)) {
         const defaults = DEFAULTS[section as keyof SilverStripeSettings] as Record<string, unknown>;
         assert.deepStrictEqual(defaults[key], schema.default, name);
       }
@@ -84,8 +95,8 @@ describe('settings', () => {
   });
 
   for (const { name, path: [section, key], schema } of declared) {
-    if (section === 'trace') {
-      continue; // Only the client uses it.
+    if (CLIENT_ONLY.includes(section)) {
+      continue;
     }
     const value = otherValue(schema);
     const read = async (): Promise<unknown> =>

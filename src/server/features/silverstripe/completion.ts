@@ -18,7 +18,7 @@ import type { TextDocument } from 'vscode-languageserver-textdocument';
 
 import { getLanguageModeAtOffset } from '../../util/embeddedRegions';
 import { matchBlocks } from '../../util/ssTags';
-import type { MemberKind, PhpMember } from '../indexer/phpParser';
+import type { MemberKind } from '../indexer/phpParser';
 import type { Project } from '../indexer/project';
 import {
   GLOBAL_VARIABLES,
@@ -29,6 +29,7 @@ import {
 } from '../template/builtins';
 import { parseVarAnnotations } from '../template/annotations';
 import { lookupAt, variablesUsed } from '../template/lookup';
+import { needsArguments, shortName, templateName } from '../template/memberNames';
 import { SILVERSTRIPE_TAG_DEFINITIONS } from './keywords';
 
 const KIND_ICONS: Record<MemberKind, CompletionItemKind> = {
@@ -43,7 +44,8 @@ export function provideSilverStripeCompletions(
   document: TextDocument,
   position: Position,
   filePath: string,
-  project: Pick<Project, 'model' | 'templates'>
+  project: Pick<Project, 'model' | 'templates' | 'translations'>,
+  locale = 'en'
 ): CompletionList | null {
   const source = document.getText();
   const offset = document.offsetAt(position);
@@ -79,6 +81,20 @@ export function provideSilverStripeCompletions(
     return {
       isIncomplete: false,
       items: completeIncludeArgument(document, source, offset, argument[1], argument[2], project),
+    };
+  }
+
+  const translation = /^<%t\s+([\w.\\]*)$/.exec(inTag);
+  if (translation) {
+    const range = rangeOf(document, offset - translation[1].length, offset);
+    return {
+      isIncomplete: false,
+      items: project.translations.keys().map((key) => ({
+        label: key,
+        kind: CompletionItemKind.Text,
+        detail: project.translations.find(key, locale)[0]?.text,
+        textEdit: { range, newText: key },
+      })),
     };
   }
 
@@ -215,28 +231,6 @@ function completeVariable(
   return [...items.values()];
 }
 
-/** The name to write in a template, or null for members not meant for one. */
-function templateName(member: PhpMember): string | null {
-  if (!member.isPublic) {
-    return null;
-  }
-  if (member.kind !== 'method') {
-    return member.name;
-  }
-  if (/^(?:set|on(?:Before|After)|update|validate|write|delete|flush)(?=[A-Z]|$)/.test(member.name)) {
-    return null;
-  }
-  return /^get[A-Z]/.test(member.name) && !needsArguments(member) ? member.name.slice(3) : member.name;
-}
-
-function needsArguments(member: PhpMember): boolean {
-  return member.params?.some((p) => p.required) ?? false;
-}
-
-function shortName(fqcn: string): string {
-  return fqcn.slice(fqcn.lastIndexOf('\\') + 1);
-}
-
 /* ── keywords ────────────────────────────────────────────────────────────── */
 
 function completeKeyword(
@@ -254,15 +248,20 @@ function completeKeyword(
 
   return SILVERSTRIPE_TAG_DEFINITIONS.map((def) => {
     const closesCurrent = innermost !== undefined && def.keyword === `end_${innermost}`;
+    // `<% t %>` is not a translation, so its space has to go.
+    const typedSpace = source.slice(tagStart + 2, offset - typed.length);
+    const edit = def.noSpace
+      ? { range: { ...range, start: document.positionAt(tagStart + 2) }, newText: def.snippet }
+      : { range, newText: (needsSpace ? ' ' : '') + def.snippet };
     return {
       label: def.keyword,
       kind: CompletionItemKind.Snippet,
       detail: def.detail,
       documentation: { kind: 'markdown', value: def.documentation },
       insertTextFormat: InsertTextFormat.Snippet,
-      textEdit: { range, newText: (needsSpace ? ' ' : '') + def.snippet },
+      textEdit: edit,
       sortText: closesCurrent ? '00' : def.sortText,
-      filterText: def.keyword.replace(/\s+/g, '_'),
+      filterText: (def.noSpace ? typedSpace : '') + def.keyword.replace(/\s+/g, '_'),
       preselect: closesCurrent || (innermost === undefined && def.keyword === 'if'),
     };
   });

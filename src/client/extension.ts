@@ -20,7 +20,15 @@
  *
  *   3. Apply `silverstripe.trace.server` ({@link registerTrace}).
  *
- *   4. Catch top-level errors and report them to the output channel so
+ *   4. Ask for a name and folder when extracting an include
+ *      ({@link registerIncludes}), insert blocks around a selection
+ *      ({@link registerSurround}), move between templates and PHP
+ *      ({@link registerRelated}), and draw the Template Map
+ *      ({@link registerTemplateMap}).
+ *
+ *   5. Show what is new after an update ({@link announceUpdate}).
+ *
+ *   6. Catch top-level errors and report them to the output channel so
  *      the user has a single place to look when something misbehaves.
  *
  * Deactivation cleanly stops the language client — the underlying child
@@ -33,7 +41,12 @@ import type { LanguageClient } from 'vscode-languageclient/node';
 import { createLanguageClient } from './lspClient';
 import { registerCommands } from './commands';
 import { askToIndex } from './indexPrompt';
+import { registerIncludes } from './includes';
+import { registerRelated } from './related';
+import { registerSurround } from './surround';
+import { registerTemplateMap } from './templateMap';
 import { registerTrace } from './trace';
+import { announceUpdate, registerWhatsNew } from './whatsNew';
 import { logError, logInfo } from './logger';
 
 let client: LanguageClient | null = null;
@@ -43,10 +56,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     extensionPath: context.extensionPath,
   });
 
+  registerWhatsNew(context);
+  void announceUpdate(context);
+
   try {
     client = createLanguageClient(context);
 
     registerCommands(context, client);
+    registerIncludes(context, client);
+    registerRelated(context, client);
+    registerSurround(context, client);
+    registerTemplateMap(context, client);
 
     await client.start();
     registerTrace(context, client);

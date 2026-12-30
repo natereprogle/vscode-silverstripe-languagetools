@@ -12,8 +12,11 @@
 import type { Diagnostic } from 'vscode-languageserver/node';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { DiagnosticLevel } from '../../../settings';
-import type { TemplateIndex } from '../../indexer/templateIndex';
+import type { Project } from '../../indexer/project';
+import type { ScopedLookup } from '../../template/scopedLookups';
 import type { IgnoreMap } from './ignoreDirectives';
+
+export type RuleProject = Pick<Project, 'knowsPhp' | 'model' | 'php' | 'templates' | 'translations'>;
 
 export interface RuleCollectContext {
   /** The full text of the document being analysed. */
@@ -24,8 +27,10 @@ export interface RuleCollectContext {
   ignoreMap: IgnoreMap;
   /** Mutable array that the rule should push produced diagnostics into. */
   out: Diagnostic[];
-  /** Every template in the project; empty until indexing finishes. */
-  templates: TemplateIndex;
+  /** The indexed project; empty until indexing finishes. */
+  project: RuleProject;
+  /** Every variable and its scope.  Worked out once and shared by the rules. */
+  lookups: () => ScopedLookup[];
 }
 
 export interface DiagnosticRule {
@@ -33,6 +38,8 @@ export interface DiagnosticRule {
   code: string;
   /** Name under `silverstripe.diagnostics` and in `ssconfig.json`. */
   setting: string;
+  /** The kind of file it checks.  Templates, unless it says otherwise. */
+  language?: 'php';
   /** Level when nothing configures it.  The runner applies the level. */
   defaultLevel: DiagnosticLevel;
   /** Run the rule against the document; rules must not throw. */

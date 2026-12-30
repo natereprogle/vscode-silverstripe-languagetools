@@ -69,4 +69,16 @@ describe('LSP integration: autoCloseTag', function () {
     })) as AutoCloseTagResult | null;
     assert.strictEqual(result, null);
   });
+
+  it('leaves PHP alone, whose generics look like tags', async () => {
+    const uri = 'file:///test/Generics.php';
+    // The parser skips from `<?php` to the first `>`, so there must be one before.
+    const src = '<?php\n$a->b();\n/** @return DataList<SomeObject>';
+    await openDocument(handle, uri, src, 'php');
+    const result = await handle.connection.sendRequest(AutoCloseTagRequest, {
+      textDocument: { uri },
+      position: { line: 2, character: src.split('\n')[2].length },
+    });
+    assert.strictEqual(result, null);
+  });
 });
