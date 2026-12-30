@@ -19,9 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Extract to include**, which passes what an include can't reach by itself.
   Folders, naming, arguments and more are set with `silverstripe.extractInclude.*`,
   or for the whole project in `ssconfig.json`.
-- **Go to Template or PHP Class**, one shortcut for both directions: `Alt+O`, or
-  `Ctrl+Option+O` on a Mac.
-- **Surround with** `if`, `loop`, `with` or `cached`, from the lightbulb.
+- **Go to Template or PHP Class** goes from a template to the PHP that renders it, and
+  back: `Alt+O`, or `Ctrl+Option+O` on a Mac.  From an include, it goes to the
+  templates that include it.
+- **Surround with** wraps the selected markup in `if`, `loop`, `with` or `cached`, from
+  the lightbulb.  It also works inside attributes.
 - **Template names in PHP**: completion and Go to Definition in calls such as
   `renderWith('App/Card')`.
 - **Outline, breadcrumbs, and templates in Go to Symbol in Workspace.**

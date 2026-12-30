@@ -45,6 +45,18 @@ export const HIGHLIGHTS: { version: string; items: Highlight[] } = {
       alt: 'A PHP class with "Used in 2 templates" above its fields',
     },
     {
+      title: 'One shortcut, there and back',
+      text: 'Press `Alt+O` (`Ctrl+Option+O` on a Mac) to go from a template to the PHP that renders it. Press it again to go back to where you were.',
+      image: 'go-to-template.gif',
+      alt: 'A template switches to the renderWith() call that names it, and back again',
+    },
+    {
+      title: 'Wrap markup in a block',
+      text: 'Select some markup and choose `Surround with <% if %>`, `loop`, `with` or `cached` from the lightbulb. Then just type the condition.',
+      image: 'surround-with.gif',
+      alt: 'A paragraph is wrapped in an if block, and $Summary is typed as its condition',
+    },
+    {
       title: 'Get the whole picture',
       text: '`SilverStripe Templates` in the Explorer maps every class to its templates and includes, and lists the ones that nothing seems to use.',
       image: 'template-map.png',

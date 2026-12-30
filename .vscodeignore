@@ -11,6 +11,8 @@ test/**
 samples/**
 docs/**
 !docs/images/extract-include.gif
+!docs/images/go-to-template.gif
+!docs/images/surround-with.gif
 !docs/images/quick-fix.gif
 !docs/images/inline-types.png
 !docs/images/php-links.png

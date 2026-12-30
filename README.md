@@ -80,6 +80,8 @@ Above each template: **Rendered by PersonController** and **Included in 4
 templates**.  Above PHP classes, fields and methods: **Used in 3 templates**.
 Turn either off with `silverstripe.codeLens.*`.
 
+![Going from a template to the renderWith() call that names it, and back](docs/images/go-to-template.gif)
+
 **Go to Template or PHP Class** takes you from a template to the PHP that renders it,
 and back: `Alt+O`, or `Ctrl+Option+O` on a Mac.  From an include, it goes to the
 templates that include it.  When there are several, you choose.
@@ -127,6 +129,8 @@ Where the file goes, how it is named, what is passed and more are all
 [configurable](#new-includes), for you or for the whole project.
 
 ### Surround with
+
+![Wrapping a paragraph in an if block and typing its condition](docs/images/surround-with.gif)
 
 Select some markup and choose **Surround with `<% if %>`**, `loop`, `with` or `cached`
 from the lightbulb.  The condition is selected, ready to type over.  It works on
