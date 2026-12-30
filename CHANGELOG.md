@@ -6,6 +6,17 @@ this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [3.1.2] - 2026-12-30
+
+### Changed
+
+- The source code is documented throughout, for anyone who wants to contribute.
+
+### Fixed
+
+- The position of a PHP interface whose name is part of the word `interface`, such as
+  `face`, was a few characters off.
+
 ## [3.1.1] - 2026-12-30
 
 ### Added
